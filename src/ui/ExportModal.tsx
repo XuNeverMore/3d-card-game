@@ -1,0 +1,215 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useStudio } from '../store';
+import { play, pause, seek, transport } from '../player';
+import { toast } from './toast';
+import { downloadBlob } from './LibraryModal';
+import { buildEditList } from '../core/editlist';
+
+interface Props { onClose: () => void }
+
+type Tab = 'video' | 'handoff' | 'json';
+
+export function ExportModal({ onClose }: Props) {
+  const project = useStudio((s) => s.project);
+  const ui = useStudio((s) => s.ui);
+  const setUi = useStudio((s) => s.setUi);
+  const [tab, setTab] = useState<Tab>('video');
+  const [fps, setFps] = useState(30);
+  const [bitrate, setBitrate] = useState(14);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [recording, setRecording] = useState(false);
+  const recorder = useRef<MediaRecorder | null>(null);
+  const chunks = useRef<Blob[]>([]);
+
+  const startRecording = useCallback(async () => {
+    const canvas = document.querySelector('.canvas-wrap canvas') as HTMLCanvasElement | null;
+    if (!canvas) { toast('画布尚未就绪', 'error'); return; }
+    const s = useStudio.getState();
+    if (!s.timeline) return;
+
+    // 隐藏 UI，让画面纯净
+    setUi({ inspector: false, timeline: false, captions: true });
+    useStudio.getState().setMode('present');
+    s.setRecording(true);
+    seek(0);
+    pause();
+
+    // 倒计时
+    for (let i = 3; i > 0; i--) {
+      setCountdown(i);
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    setCountdown(null);
+
+    const stream = canvas.captureStream(fps);
+    const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4']
+      .find((m) => MediaRecorder.isTypeSupported(m)) ?? 'video/webm';
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate * 1_000_000 });
+    chunks.current = [];
+    rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.current.push(e.data); };
+    rec.onstop = () => {
+      const blob = new Blob(chunks.current, { type: mime });
+      const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+      downloadBlob(blob, `${project?.deck.title || 'stagecraft'}-${Date.now()}.${ext}`);
+      useStudio.getState().setRecording(false);
+      setRecording(false);
+      toast('录制完成，已开始下载', 'ok');
+    };
+    recorder.current = rec;
+    rec.start(250);
+    setRecording(true);
+    play();
+
+    // 到片尾自动停止
+    const stopAt = s.timeline.duration;
+    const timer = window.setInterval(() => {
+      if (transport.time >= stopAt - 0.05) {
+        window.clearInterval(timer);
+        pause();
+        rec.stop();
+        stream.getTracks().forEach((t) => t.stop());
+      }
+    }, 120);
+  }, [bitrate, fps, project?.deck.title, setUi]);
+
+  const stopRecording = () => {
+    recorder.current?.stop();
+    useStudio.getState().setRecording(false);
+    setRecording(false);
+  };
+
+  useEffect(() => () => {
+    if (recorder.current?.state === 'recording') recorder.current.stop();
+  }, []);
+
+  if (!project) return null;
+  const editList = buildEditList(project);
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
+            <span className="modal-title">导出</span>
+            <div className="seg">
+              <button className={tab === 'video' ? 'on' : ''} onClick={() => setTab('video')}>录制视频</button>
+              <button className={tab === 'handoff' ? 'on' : ''} onClick={() => setTab('handoff')}>交给剪辑软件</button>
+              <button className={tab === 'json' ? 'on' : ''} onClick={() => setTab('json')}>项目 JSON</button>
+            </div>
+          </div>
+          <button className="close-x" onClick={onClose}>×</button>
+        </div>
+
+        <div className="modal-body">
+          {tab === 'video' && (
+            <>
+              <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: 260 }}>
+                  <div className="field">
+                    <div className="field-label">帧率</div>
+                    <select value={fps} onChange={(e) => setFps(Number(e.target.value))}>
+                      <option value={24}>24 fps（电影感）</option>
+                      <option value={30}>30 fps（推荐）</option>
+                      <option value={60}>60 fps（更顺滑）</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <div className="field-label">码率 <span style={{ color: 'var(--text-faint)' }}>{bitrate} Mbps</span></div>
+                    <input type="range" min={4} max={30} step={1} value={bitrate} onChange={(e) => setBitrate(Number(e.target.value))} />
+                  </div>
+                  <div className="field">
+                    <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, color: 'var(--text-dim)', cursor: 'pointer' }}>
+                      <input type="checkbox" checked={ui.captions} onChange={(e) => setUi({ captions: e.target.checked })} style={{ width: 13, height: 13, accentColor: '#c9a86a' }} />
+                      烧录中文字幕
+                    </label>
+                    <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, color: 'var(--text-dim)', cursor: 'pointer', marginTop: 6 }}>
+                      <input type="checkbox" checked={ui.letterbox} onChange={(e) => setUi({ letterbox: e.target.checked })} style={{ width: 13, height: 13, accentColor: '#c9a86a' }} />
+                      2.35:1 电影黑边
+                    </label>
+                    <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, color: 'var(--text-dim)', cursor: 'pointer', marginTop: 6 }}>
+                      <input type="checkbox" checked={ui.grain} onChange={(e) => setUi({ grain: e.target.checked })} style={{ width: 13, height: 13, accentColor: '#c9a86a' }} />
+                      泛光 / 胶片颗粒 / 暗角
+                    </label>
+                  </div>
+                  {!recording ? (
+                    <button className="btn primary" onClick={startRecording}>● 开始录制全片</button>
+                  ) : (
+                    <button className="btn danger" onClick={stopRecording}>■ 停止录制</button>
+                  )}
+                  <div className="hint" style={{ marginTop: 8 }}>
+                    录制会全屏播放一次并实时捕获画布，时长约 {Math.round(useStudio.getState().timeline?.duration ?? 0)} 秒。
+                    为保证画质，录制期间请勿切换标签页。生成的是 WebM，可直接上传视频号 / 抖音。
+                  </div>
+                </div>
+
+                <div style={{ flex: 1, minWidth: 240 }}>
+                  <div className="section-title">录制前检查</div>
+                  <ul style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 2, paddingLeft: 18, margin: 0 }}>
+                    <li>浏览器标签页保持在前台（后台会降帧）</li>
+                    <li>窗口比例即视频比例；推荐 16:9 全屏</li>
+                    <li>字幕与标题卡会被一起录进画面</li>
+                    <li>录制结束后自动下载文件</li>
+                  </ul>
+                  <div style={{ marginTop: 14, padding: 10, border: '1px solid var(--line)', borderRadius: 8, fontSize: 11.5, color: 'var(--text-faint)', lineHeight: 1.75 }}>
+                    需要 4K / 透明背景 / 逐帧精确？用「交给剪辑软件」导出剪辑清单与逐帧时间码，
+                    在 Blender、After Effects 或 DaVinci 中按清单合成。
+                  </div>
+                </div>
+              </div>
+              {countdown !== null && (
+                <div style={{ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', zIndex: 500, background: 'rgba(0,0,0,.7)' }}>
+                  <div style={{ fontFamily: 'var(--font-serif)', fontSize: 120, color: 'var(--gold-bright)' }}>{countdown}</div>
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === 'handoff' && (
+            <>
+              <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 12, lineHeight: 1.8 }}>
+                这是可直接导入剪辑软件的分镜清单：每一幕的绝对起止时间、机位、特效、字幕都列出了，
+                配合 3D 引擎逐帧渲染（`stateAt(t)`）即可得到完全一致的画面。
+              </div>
+              <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                <button className="btn small" onClick={() => {
+                  const blob = new Blob([JSON.stringify(editList, null, 2)], { type: 'application/json' });
+                  downloadBlob(blob, `${project.deck.title}-editlist.json`);
+                }}>下载 JSON 剪辑清单</button>
+                <button className="btn small" onClick={() => {
+                  const header = 'index,start,end,duration,type,label,camera,effects,caption\n';
+                  const rows = editList.beats.map((b) =>
+                    [b.index, b.start.toFixed(2), b.end.toFixed(2), b.duration.toFixed(2), b.type,
+                      `"${b.label.replace(/"/g, "'")}"`, b.camera ?? '', `"${(b.effects ?? []).join(' ')}"`,
+                      `"${(b.caption ?? '').replace(/"/g, "'")}"`].join(','));
+                  const blob = new Blob([header + rows.join('\n')], { type: 'text/csv' });
+                  downloadBlob(blob, `${project.deck.title}-editlist.csv`);
+                }}>下载 CSV（Excel 可读）</button>
+                <button className="btn small" onClick={() => {
+                  const blob = new Blob([editList.srt], { type: 'text/plain' });
+                  downloadBlob(blob, `${project.deck.title}.srt`);
+                }}>下载 SRT 字幕</button>
+              </div>
+              <pre className="code" style={{ maxHeight: 340 }}>{editList.text}</pre>
+            </>
+          )}
+
+          {tab === 'json' && (
+            <>
+              <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                <button className="btn small" onClick={() => {
+                  const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
+                  downloadBlob(blob, `${project.deck.title}.json`);
+                }}>下载项目 JSON</button>
+                <button className="btn small" onClick={() => {
+                  void navigator.clipboard.writeText(JSON.stringify(project, null, 2));
+                  toast('已复制到剪贴板', 'ok');
+                }}>复制</button>
+              </div>
+              <pre className="code" style={{ maxHeight: 420 }}>{JSON.stringify(project, null, 2)}</pre>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
