@@ -6,3 +6,4 @@ data/
 .vite/
 coverage/
 tests/__screenshots__/
+preview/
