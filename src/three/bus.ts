@@ -19,45 +19,27 @@ export interface FocusRequest {
 export const focusBus: {
   /** 用户点 ⓘ 或点卡片后要看的卡；null 表示回到沙盘 */
   request: FocusRequest | null;
-  /** 3D 侧正在展示的讲解卡（供 DOM 面板判断是否已就位） */
-  active: {
-    cardId: string;
-    enteredAt: number;
-    /** 这张卡在讲解位上的位姿 */
-    vars: { x: number; y: number; z: number; rx: number; ry: number; s: number; glow: number };
-  } | null;
-  /** 内部：当前 active 的键，避免每帧比较对象 */
-  _activeKey: string;
   /** 面板「已入场 / 已退场」的视觉进度，由 3D 侧驱动 */
   progress: number;
   requestFocus: (card: Card) => void;
   clear: () => void;
   /** 订阅「讲解请求 / 退出」的变化（不进 React 渲染循环，只在真正切换时通知） */
   subscribe: (fn: () => void) => () => void;
-  /** 内部：状态变化后通知订阅者（React 侧不轮询） */
-  _notify: () => void;
 } = {
   request: null,
-  active: null,
   progress: 0,
-  _activeKey: '',
   requestFocus(card: Card) {
     this.request = { card, seq: (this.request?.seq ?? 0) + 1 };
     listeners.forEach((fn) => fn());
   },
   clear() {
     this.request = null;
-    this.active = null;
     this.progress = 0;
-    this._activeKey = '';
     listeners.forEach((fn) => fn());
   },
   subscribe(fn: () => void) {
     listeners.add(fn);
     return () => { listeners.delete(fn); };
-  },
-  _notify() {
-    listeners.forEach((fn) => fn());
   },
 };
 

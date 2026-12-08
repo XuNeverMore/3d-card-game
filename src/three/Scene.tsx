@@ -82,30 +82,11 @@ export function SceneContents() {
   // 点 ⓘ：订阅 focusBus 的讲解请求（frameBus 是每帧写的，这里只要请求变化时同步一次状态）
   useEffect(() => focusBus.subscribe(() => setUserFocusId(focusBus.request?.card.id ?? null)), []);
 
-  // 时间轴当前讲解的卡（放映/播放时用；浏览器里只作为 DOM 面板的状态源）
-  const [timelineFocusId, setTimelineFocusId] = useState<string | null>(null);
-  useEffect(() => {
-    let raf = 0;
-    let last = '';
-    const tick = () => {
-      const id = frameBus.state?.focus.cardId ?? '';
-      if (id !== last) {
-        last = id;
-        setTimelineFocusId(id || null);
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
-  // 讲解中的卡牌的展示位姿（时间轴讲解幕与 ⓘ 手动讲解共用）
-  const [focusPoseVars, setFocusPoseVars] = useState<{
-    x: number; y: number; z: number; rx: number; ry: number; s: number; glow: number;
-  }>({ x: FOCUS_CARD.x, y: FOCUS_CARD.y, z: FOCUS_CARD.z, rx: -0.1, ry: 0, s: FOCUS_CARD.s, glow: 1 });
-  useEffect(() => focusBus.subscribe(() => {
-    if (focusBus.active) setFocusPoseVars(focusBus.active.vars);
-  }), []);
+  // 被 ⓘ 选中的卡：把它的目标位姿钉在讲解位（时间轴那边的讲解幕由轨道自己负责，两套互不打架）
+  const focusTargetVars = useMemo(
+    () => ({ x: FOCUS_CARD.x, y: FOCUS_CARD.y, z: FOCUS_CARD.z, rx: -0.12, ry: 0, s: FOCUS_CARD.s, glow: 1 }),
+    [],
+  );
 
   // 换项目时清掉上一份讲解状态
   useEffect(() => {
@@ -156,25 +137,8 @@ export function SceneContents() {
     // 注意：用户从 ⓘ 进入讲解时，机位用 focusPose（卡在左半边），
     // 否则跟随时间轴自己的机位编排 —— 两者都是同一条缓动，手感一致。
     if (!freeCamera && !useStudio.getState().freeCamera) {
-      const id: string | null = st.focus.cardId ?? focusBus.request?.card.id ?? null;
-      const c = id ? focusPoseTarget : st.camera;
-      // 放映/播放时时间轴的讲解幕也算「讲解中」，DOM 面板据此展开右侧简介
-      const focusKey = id ? `${id}` : '';
-      if (focusBus._activeKey !== focusKey) {
-        focusBus._activeKey = focusKey;
-        const vars = id ? st.cards.find((c) => c.cardId === id) : null;
-        const look = id
-          ? { rx: -0.1, ry: 0, s: FOCUS_CARD.s * (vars?.s && vars.s < 1 ? Math.max(vars.s, 1) : 1) }
-          : { rx: -0.1, ry: 0, s: FOCUS_CARD.s };
-        focusBus.active = id
-          ? {
-              cardId: id,
-              enteredAt: typeof performance !== 'undefined' ? performance.now() : Date.now(),
-              vars: { x: FOCUS_CARD.x, y: FOCUS_CARD.y, z: FOCUS_CARD.z, ...look, glow: 1 },
-            }
-          : null;
-        focusBus._notify();
-      }
+      // ⓘ 打开时听用户的（卡在左半边）；否则照时间轴自己的机位编排
+      const c = focusBus.request ? focusPoseTarget : st.camera;
       const k = Math.min(1, dt * 3.6);
       camTarget.px += (c.px - camTarget.px) * k;
       camTarget.py += (c.py - camTarget.py) * k;
@@ -238,7 +202,7 @@ export function SceneContents() {
           hovered={hovered === card.id}
           selected={selectedCardId === card.id}
           onHover={setHovered}
-          focusPose={userFocusId === card.id || timelineFocusId === card.id ? focusPoseVars : null}
+          focusPose={userFocusId === card.id ? focusTargetVars : null}
           onInfo={(id) => {
             // ⓘ：不跳时间轴，只用镜头把这张卡推到左半边
             const target = project?.deck.cards.find((c) => c.id === id);

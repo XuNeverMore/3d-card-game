@@ -356,7 +356,8 @@ export function drawCard(
   /* ---------------- 5. 说明图标 ⓘ（简介的入口） ---------------- */
 
   if (opts.showInfoIcon !== false) {
-    const infoGlow = Math.max(0, Math.min(1, opts.infoGlow ?? 0));
+    // 默认带一点柔光：ⓘ 是简介的唯一入口，缩略图和远景里也得一眼看见
+    const infoGlow = Math.max(0, Math.min(1, opts.infoGlow ?? 0.3));
     const ir = W * 0.062;
     const ix = W * 0.86;
     const iy = H * 0.845 + H * 0.0575;
