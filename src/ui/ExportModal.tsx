@@ -31,7 +31,8 @@ export function ExportModal({ onClose }: Props) {
     // 记下当前界面状态，录完还原
     restore.current = { ui: { ...s.ui }, mode: s.mode };
     // 隐藏 UI，让画面纯净（3D 视口会扩展到整屏）
-    setUi({ inspector: false, timeline: false, captions: true });
+    // 尊重用户在面板里的"烧录字幕"选择（想留给剪辑软件加字幕时就关掉）
+    setUi({ inspector: false, timeline: false });
     useStudio.getState().setMode('present');
     s.setRecording(true);
     seek(0);

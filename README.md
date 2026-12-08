@@ -87,6 +87,16 @@ codex CLI → claude CLI → 自定义 CLI(AGENT_BIN) → OpenAI 兼容 HTTP →
 | 剪辑清单 | 文本 / JSON / CSV / SRT | 交给剪辑师，或按时间码逐帧渲染 |
 | 项目 JSON | 全量数据 | 备份、进 Git、给 agent 复用 |
 
+## 工具脚本
+
+```bash
+node scripts/render-cards.mjs preview          # 把当前牌组的卡面渲染成 PNG + 拼版图
+npx vite-node scripts/storyboard.mjs out 16 zhenghe
+#   ↑ 离线出分镜预览图：步长 16 秒，用郑和样例（不传则赤壁）
+```
+
+改相机 / 布局 / 特效之后，先看分镜图，再开浏览器——一条命令就能判断构图对不对。
+
 ## 目录
 
 ```
