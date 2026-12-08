@@ -30,20 +30,21 @@ export function ExportModal({ onClose }: Props) {
 
     // 记下当前界面状态，录完还原
     restore.current = { ui: { ...s.ui }, mode: s.mode };
-    // 隐藏 UI，让画面纯净（3D 视口会扩展到整屏）
-    // 尊重用户在面板里的"烧录字幕"选择（想留给剪辑软件加字幕时就关掉）
-    setUi({ inspector: false, timeline: false });
-    useStudio.getState().setMode('present');
-    s.setRecording(true);
     seek(0);
     pause();
 
-    // 倒计时
+    // 倒计时（此时还没进录制态，弹窗仍在，用户能看到 3-2-1）
     for (let i = 3; i > 0; i--) {
       setCountdown(i);
       await new Promise((r) => setTimeout(r, 700));
     }
     setCountdown(null);
+
+    // 倒计时结束才切到纯净画面：尊重"烧录字幕"开关，其余 UI 全部隐藏
+    setUi({ inspector: false, timeline: false });
+    useStudio.getState().setMode('present');
+    s.setRecording(true);
+    seek(0);
 
     const stream = canvas.captureStream(fps);
     const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4']
@@ -97,17 +98,30 @@ export function ExportModal({ onClose }: Props) {
   if (!project) return null;
   const editList = buildEditList(project);
 
+  // 倒计时浮层（不属于任何一侧的 UI，单独渲染）
+  const countdownLayer = countdown !== null && (
+    <div className="rec-countdown">
+      <div className="num">{countdown}</div>
+      <div className="tip">录制将在 {countdown} 秒后开始 · 请勿切换标签页</div>
+    </div>
+  );
+
   // 录制中：隐藏整个弹窗，只留一个悬浮的停止键（否则弹窗会被录进画面）
   if (recording) {
     return (
-      <div style={{ position: 'fixed', right: 22, bottom: 22, zIndex: 400, display: 'flex', gap: 8, alignItems: 'center' }}>
-        <span className="badge warn">录制中 · 请保持本标签页在前台</span>
-        <button className="btn danger" onClick={stopRecording}>■ 停止并保存</button>
-      </div>
+      <>
+        {countdownLayer}
+        <div className="rec-stopbar" style={{ position: 'fixed', right: 22, bottom: 22, zIndex: 400, display: 'flex', gap: 8, alignItems: 'center' }}>
+          <span className="badge warn">录制中 · 请保持本标签页在前台</span>
+          <button className="btn danger" onClick={stopRecording}>■ 停止并保存</button>
+        </div>
+      </>
     );
   }
 
   return (
+    <>
+    {countdownLayer}
     <div className="overlay" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
@@ -233,5 +247,6 @@ export function ExportModal({ onClose }: Props) {
         </div>
       </div>
     </div>
+    </>
   );
 }
