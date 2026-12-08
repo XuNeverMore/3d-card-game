@@ -1,38 +1,39 @@
 import { useEffect, useState } from 'react';
-import { api, type SampleSummary } from '../api';
-import { openProject, saveProjectToServer } from './persist';
-import { useStudio } from '../store';
+import { useRouter } from 'next/navigation';
+import { api, type ProjectSummary, type SampleSummary } from '../api';
+import { openProject } from './persist';
+import { deleteLocalDraft, listLocalDrafts, useStudio } from '../store';
+import type { Project } from '../core/schema';
 import { toast } from './toast';
 import { localDemo } from '../core/demo';
 
 export function WelcomeScreen() {
+  const router = useRouter();
   const [samples, setSamples] = useState<SampleSummary[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [drafts, setDrafts] = useState<Project[]>([]);
   const [loading, setLoading] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const setPanel = useStudio((s) => s.setPanel);
 
   useEffect(() => {
     api.samples().then(setSamples).catch(() => setSamples([]));
+    api.listProjects().then(setProjects).catch(() => setProjects([]));
+    setDrafts(listLocalDrafts());
   }, []);
 
   const loadProject = async (id: string, getPayload: () => Promise<unknown>) => {
     if (loading) return;
     setLoading(id);
-    const current = useStudio.getState();
-    const previous = current.project;
     try {
       const payload = await getPayload();
-      if (useStudio.getState().project !== previous) return;
-      if (previous && (current.dirty || !current.lastSavedAt)) {
-        try {
-          await saveProjectToServer(previous);
-        } catch {
-          toast('当前草稿保存失败，请重试，或点「继续编辑」返回草稿', 'error');
-          return;
-        }
-      }
-      if (useStudio.getState().project !== previous) return;
       const res = openProject(payload);
-      if (!res.ok) toast(`项目载入失败：${res.issues[0]}`, 'error');
+      if (!res.ok) {
+        toast(`项目载入失败：${res.issues[0]}`, 'error');
+        return;
+      }
+      // 项目页是独立地址：载入后直接跳到 /project/[id]
+      router.push(`/project/${encodeURIComponent(res.project!.id)}`);
     } catch {
       toast('项目载入失败，请重试', 'error');
     } finally {
@@ -43,6 +44,48 @@ export function WelcomeScreen() {
     const sample = await api.sample(id);
     return { ...(sample.project as object), id: `proj-${id}-${Date.now().toString(36)}` };
   });
+
+  /** 删除首页项目：已保存的连服务端记录一起删，本机草稿一并清掉 */
+  const removeProject = async (p: { id: string; title: string; saved: boolean }) => {
+    if (deleting) return;
+    const hint = p.saved ? '服务端项目与本机草稿都会移除' : '本机草稿将被移除';
+    if (!confirm(`删除「${p.title}」？${hint}。`)) return;
+    setDeleting(p.id);
+    try {
+      if (p.saved) {
+        await api.deleteProject(p.id);
+        setProjects((prev) => prev.filter((x) => x.id !== p.id));
+      }
+      deleteLocalDraft(p.id);
+      setDrafts(listLocalDrafts());
+      toast('已删除', 'ok');
+    } catch (err) {
+      toast(`删除失败：${(err as Error).message}`, 'error');
+    } finally {
+      setDeleting(null);
+    }
+  };
+
+  // 服务端已保存项目 + 本机尚未保存的草稿（去重），都能从首页进入自己的独立页
+  const savedIds = new Set(projects.map((p) => p.id));
+  const myProjects = [
+    ...projects.map((p) => ({
+      id: p.id,
+      title: p.title,
+      blurb: `${p.cardCount} 张卡 · ${p.beatCount} 幕 · 约 ${Math.round(p.duration)} 秒`,
+      badge: '已保存',
+      saved: true,
+      updatedAt: p.updatedAt ?? '',
+    })),
+    ...drafts.filter((d) => !savedIds.has(d.id)).map((d) => ({
+      id: d.id,
+      title: d.deck?.title || '未命名短片',
+      blurb: `${d.deck?.cards?.length ?? 0} 张卡 · 本机草稿`,
+      badge: '本地草稿',
+      saved: false,
+      updatedAt: d.updatedAt ?? '',
+    })),
+  ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
   return (
     <div style={{ position: 'relative', height: '100%', overflow: 'auto', background: 'radial-gradient(ellipse at 50% -10%, #241d13 0%, #0a0908 55%)' }}>
@@ -65,7 +108,7 @@ export function WelcomeScreen() {
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 44 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14, marginBottom: 44 }}>
           <ActionCard
             title="从脚本开始"
             desc="粘贴一段历史脚本，调用 codex / claude 自动拆成卡牌与分镜"
@@ -87,6 +130,43 @@ export function WelcomeScreen() {
             onClick={() => void loadProject('blank', async () => localDemo())}
             accent="#d4794a"
           />
+          <ActionCard
+            title="卡面样式"
+            desc="浏览和编辑卡背、正面边框、右下角装饰物，并可一键同步到牌库卡片"
+            glyph="◈"
+            onClick={() => router.push('/styles')}
+            accent="#9b8fd4"
+          />
+        </div>
+
+        <div className="panel-title" style={{ marginBottom: 12 }}>我的项目</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px,1fr))', gap: 14, marginBottom: 44 }}>
+          {myProjects.map((p) => (
+            <div key={p.id} className="deck-card" onClick={() => router.push(`/project/${encodeURIComponent(p.id)}`)}>
+              <div className="deck-cover" style={{ background: 'linear-gradient(140deg,#2c2638,#101018 70%)' }}>
+                <div className="deck-cover-title">{p.title}</div>
+              </div>
+              <div className="deck-meta">
+                <div className="deck-name">{p.title}</div>
+                <div className="deck-sub">{p.blurb}</div>
+                <div style={{ marginTop: 8, display: 'flex', gap: 6 }}>
+                  <span className={`badge ${p.badge === '已保存' ? 'ok' : 'warn'}`}>{p.badge}</span>
+                </div>
+              </div>
+              <div className="deck-actions" style={{ display: 'flex', gap: 8 }}>
+                <button className="btn small primary">打开项目 →</button>
+                <button className="btn small danger" disabled={deleting === p.id}
+                  onClick={(e) => { e.stopPropagation(); void removeProject(p); }}>
+                  {deleting === p.id ? '删除中…' : '删除'}
+                </button>
+              </div>
+            </div>
+          ))}
+          {myProjects.length === 0 && (
+            <div className="empty" style={{ gridColumn: '1/-1' }}>
+              还没有项目。从上面的入口开始创作，项目会自动出现在这里。
+            </div>
+          )}
         </div>
 
         <div className="panel-title" style={{ marginBottom: 12 }}>内置样例</div>

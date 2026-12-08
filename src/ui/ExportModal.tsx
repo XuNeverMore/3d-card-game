@@ -3,7 +3,7 @@ import { useStudio } from '../store';
 import { play, pause, seek, transport } from '../player';
 import { toast } from './toast';
 import { ASPECT_META } from '../core/schema';
-import { downloadBlob } from './LibraryModal';
+import { downloadBlob } from './download';
 import { buildEditList } from '../core/editlist';
 import { FrameCompositor } from './compositor';
 import { transport as clock } from '../player';

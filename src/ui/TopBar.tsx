@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useStudio } from '../store';
 import { fmt } from '../three/StageView';
 import { saveProject } from './saveShortcut';
@@ -7,10 +8,11 @@ interface Props {
   tab: 'card' | 'stage' | 'script';
   onTab: (t: 'card' | 'stage' | 'script') => void;
   onHome?: () => void;
-  onResume?: () => void;
+  /** 首页态：只保留品牌与全局功能入口，隐藏全部编辑控件 */
+  home?: boolean;
 }
 
-export function TopBar({ tab, onTab, onHome, onResume }: Props) {
+export function TopBar({ tab, onTab, onHome, home = false }: Props) {
   const project = useStudio((s) => s.project);
   const mode = useStudio((s) => s.mode);
   const setMode = useStudio((s) => s.setMode);
@@ -27,6 +29,24 @@ export function TopBar({ tab, onTab, onHome, onResume }: Props) {
 
   useEffect(() => setTitle(project?.title ?? ''), [project?.id, project?.title]);
 
+  // 首页是功能入口页：不展示任何与“当前项目编辑”相关的控件
+  if (home) {
+    return (
+      <div className="topbar">
+        <div className="brand">
+          <span className="brand-mark">史卡</span>
+          <span className="brand-en">Stagecraft</span>
+        </div>
+        <button className="btn" onClick={() => setPanel('agentOpen', true)} title="粘贴脚本，调用 agent 自动分镜 (Ctrl+G)">
+          ✦ AI 拆解
+        </button>
+        <Link className="btn" href="/library" title="牌库 / 导入导出 (Ctrl+K)">❐ 牌库</Link>
+        <Link className="btn" href="/styles" title="浏览和编辑卡牌样式">◈ 卡面样式</Link>
+        <div className="spacer" />
+      </div>
+    );
+  }
+
   return (
     <div className="topbar">
       <div className="brand">
@@ -35,7 +55,6 @@ export function TopBar({ tab, onTab, onHome, onResume }: Props) {
       </div>
 
       {onHome && <button className="btn" disabled={recording} onClick={onHome}>← 首页</button>}
-      {onResume && <button className="btn primary" onClick={onResume}>继续编辑</button>}
 
       <input
         className="title-input"

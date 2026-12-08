@@ -22,8 +22,17 @@ export const api = {
   async deleteDeck(id: string) {
     return req<{ ok: boolean }>(`/api/decks/${id}`, { method: 'DELETE' });
   },
+  async updateCardMedia(deckId: string, cardId: string, media: Pick<import('./core/schema').Card, 'portrait' | 'video'>) {
+    return req<DeckRecord>(`/api/decks/${encodeURIComponent(deckId)}/cards/${encodeURIComponent(cardId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(media),
+    });
+  },
   async listProjects() {
     return req<ProjectSummary[]>('/api/projects');
+  },
+  async getProject(id: string) {
+    return req<unknown>(`/api/projects/${encodeURIComponent(id)}`);
   },
   async saveProject(project: unknown) {
     return req<{ id: string }>('/api/projects', { method: 'POST', body: JSON.stringify(project) });
@@ -52,7 +61,44 @@ export const api = {
   async saveSettings(patch: Record<string, unknown>) {
     return req<Record<string, unknown>>('/api/settings', { method: 'POST', body: JSON.stringify(patch) });
   },
+  /* 卡面装饰样式 */
+  async listStyles() {
+    return req<CardStyle[]>('/api/card-styles');
+  },
+  async getStyle(id: string) {
+    return req<CardStyle>(`/api/card-styles/${encodeURIComponent(id)}`);
+  },
+  async createStyle(style: Omit<CardStyle, 'id'>) {
+    return req<CardStyle>('/api/card-styles', { method: 'POST', body: JSON.stringify(style) });
+  },
+  async updateStyle(id: string, patch: Partial<CardStyle>) {
+    return req<CardStyle>(`/api/card-styles/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
+  },
+  async deleteStyle(id: string) {
+    return req<{ ok: boolean }>(`/api/card-styles/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  async applyStyle(id: string) {
+    return req<{ decks: number; cards: number }>(`/api/card-styles/${encodeURIComponent(id)}/apply`, { method: 'POST' });
+  },
 };
+
+export interface CardStyle {
+  id: string;
+  name: string;
+  description?: string;
+  frontFrame?: string;
+  back?: string;
+  decoration?: {
+    asset: string;
+    scale: number;
+    visible: boolean;
+    offsetX?: number;
+    offsetY?: number;
+  };
+  nameSeal?: { insetX: number; insetY: number; padX: number; padY: number };
+  createdAt?: string;
+  updatedAt?: string;
+}
 
 export interface DeckRecord {
   id: string;

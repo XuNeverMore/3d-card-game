@@ -44,6 +44,7 @@ export interface Card {
   stats?: CardStat[];
   /** 立绘 / 图像地址（/assets/xxx.png 或 https URL），留空则使用程序化纹章 */
   portrait?: string;
+  video?: string;
   /** 强调色覆盖 */
   color?: string;
   /** 该卡出场时默认天气 / 地形（可选） */
@@ -51,6 +52,8 @@ export interface Card {
   terrain?: TerrainId;
   /** 自定义底部铭文 */
   caption?: string;
+  /** 卡面装饰样式 ID（引用 CardStyle）；留空则用程序化边框 */
+  styleId?: string;
 }
 
 /* ---------------------------------- 舞台 ---------------------------------- */
@@ -246,6 +249,65 @@ export interface Deck {
   stage: Stage;
   cards: Card[];
 }
+
+/* -------------------------------- 卡面装饰 -------------------------------- */
+
+/** 右下角装饰物：独立透明 PNG，贴卡面右下角，样式级统一配置大小与显隐 */
+export interface CardDecoration {
+  /** 图片地址（/api/card-media/...） */
+  asset: string;
+  /** 宽度占卡面宽度比例 0.15~0.8 */
+  scale: number;
+  /** 是否显示 */
+  visible: boolean;
+  /** 水平位置：装饰物右缘距卡右缘的比例（0=贴右缘，越大越往左）；默认 0 */
+  offsetX?: number;
+  /** 垂直位置：装饰物底缘距卡底缘的比例（0=贴底缘，越大越往上）；默认 0 */
+  offsetY?: number;
+}
+
+/** 姓名印章位置与内边距：全部以卡宽比例表示 */
+export interface NameSealPlacement {
+  /** 印章右缘距内金线右边的距离（0=贴内金线，越大越往左） */
+  insetX: number;
+  /** 印章上缘距内金线上边的距离（0=贴内金线，越大越往下） */
+  insetY: number;
+  /** 印文到印章左右边框的内边距；越大字越小 */
+  padX: number;
+  /** 印文到印章上下边框的内边距；越大印章越高 */
+  padY: number;
+}
+
+/** 一套卡面装饰样式：正面框（透明开窗）+ 卡背 + 右下角装饰物 + 姓名印章位置 */
+export interface CardStyle {
+  id: string;
+  name: string;
+  /** 说明文字 */
+  description?: string;
+  /** 正面框图片地址（透明开窗叠在立绘上）；空则沿用程序化边框 */
+  frontFrame?: string;
+  /** 卡背图片地址；空则沿用程序化卡背 */
+  back?: string;
+  /** 右下角装饰物 */
+  decoration?: CardDecoration;
+  /** 姓名印章位置；缺省时 insetX/insetY 均为 DEFAULT_NAME_SEAL_INSET */
+  nameSeal?: NameSealPlacement;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export const DEFAULT_DECORATION_SCALE = 0.42;
+/** 姓名印章到内金线的默认留白（卡宽比例），上/右同值 */
+export const DEFAULT_NAME_SEAL_INSET = 0.009;
+/** 姓名印章留白上限，防止拖出卡面 */
+export const MAX_NAME_SEAL_INSET = 0.5;
+/** 印文到印章左右边框的默认内边距 */
+export const DEFAULT_NAME_SEAL_PAD_X = 0.014;
+/** 印文到印章上下边框的默认内边距 */
+export const DEFAULT_NAME_SEAL_PAD_Y = 0.016;
+/** 印章内边距范围（卡宽比例） */
+export const MIN_NAME_SEAL_PAD = 0.006;
+export const MAX_NAME_SEAL_PAD = 0.06;
 
 export interface Project {
   schemaVersion: number;

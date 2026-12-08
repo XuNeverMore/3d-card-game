@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseProject, extractJson, normalizeId, clampDuration } from '../src/core/validate';
 import { compileTimeline } from '../src/core/timeline';
 import { focusPose } from '../src/three/cameraScript';
@@ -345,9 +345,10 @@ describe('录制合成器（字幕 / 标题卡要真的进画面）', () => {
 });
 
 describe('卡面绘制（图为主体 / 边框盖在上面 / 简介收进 ⓘ）', () => {
-  it('卡面比例是 3:4.2，预览接口与 3D 卡牌几何一致', async () => {
+  it('卡面比例是 2:3，预览接口与 3D 卡牌几何一致', async () => {
+    const { CARD_ASPECT } = await import('../src/core/cardMetrics');
     const { CARD_RATIO, TEX_W, TEX_H, cardSize } = await import('../src/cards/cardArt');
-    expect(CARD_RATIO).toBeCloseTo(3 / 4.2, 5);
+    expect(CARD_RATIO).toBeCloseTo(CARD_ASPECT, 5);
     expect(cardSize(TEX_W).h).toBe(TEX_H);
     const { CARD_W, CARD_H, CARD_RATIO: LAYOUT_RATIO } = await import('../src/core/layout');
     expect(CARD_W / CARD_H).toBeCloseTo(CARD_RATIO, 5);
@@ -364,9 +365,10 @@ describe('卡面绘制（图为主体 / 边框盖在上面 / 简介收进 ⓘ）
 
     const px = (x: number, y: number) => Array.from(ctx.getImageData(x, y, 1, 1).data);
     const mid = px(Math.round(w * 0.5), Math.round(h * 0.45));
-    const left = px(Math.round(w * 0.5), Math.round(h * 0.45) - Math.round(h * 0.4));
-    // 中段要比卡片上沿（边框 + 压暗区）亮得多
-    expect(mid[0]).toBeGreaterThan(left[0] + 40);
+    const top = px(Math.round(w * 0.5), Math.round(h * 0.06));
+    // 中段与上沿中段都应是主视觉画面（顶部角标/压暗已移除），不是被边框糊住
+    expect(mid[0]).toBeGreaterThan(80);
+    expect(top[0]).toBeGreaterThan(80);
     // 边框带本身是不透明的深色
     const edge = px(2, Math.round(h * 0.5));
     expect(edge[3]).toBe(255);
@@ -387,7 +389,7 @@ describe('卡面绘制（图为主体 / 边框盖在上面 / 简介收进 ⓘ）
     expect(spread).toBeGreaterThan(20); // 有山脊/天空的层次
   });
 
-  it('简介不再画在卡面上；只有 ⓘ 图标在右下角', async () => {
+  it('简介与 ⓘ 图标都不再画在卡面上', async () => {
     const { createCanvas } = await import('@napi-rs/canvas');
     const { drawCard, cardSize } = await import('../src/cards/cardArt');
     const { w, h } = cardSize(512);
@@ -396,13 +398,74 @@ describe('卡面绘制（图为主体 / 边框盖在上面 / 简介收进 ⓘ）
     const details = '这是一段很长很长的详细简介，本来会铺满卡面下半部，现在应该完全看不到。'.repeat(4);
     drawCard(ctx, { id: 'd', name: '简介', kind: 'concept', summary: '一句话', details }, { width: w });
 
-    // ⓘ 图标：明亮的金属圆盘（圆心是深色的 i 字，取圆心右侧的盘面）
+    // 原 ⓘ 位置不再有明亮的金属圆盘（右下角只剩暗底/名牌）
     const icon = Array.from(ctx.getImageData(Math.round(w * 0.86 + w * 0.035), Math.round(h * 0.9025), 1, 1).data);
-    expect(icon[0]).toBeGreaterThan(170);
-    expect(icon[1]).toBeGreaterThan(140);
+    expect(icon[0]).toBeLessThan(170);
     // 卡面中部（原描述文字区）应该留给图片
     const mid = Array.from(ctx.getImageData(Math.round(w * 0.5), Math.round(h * 0.62), 1, 1).data);
     expect(mid[3]).toBe(255);
+  });
+
+  it('姓名是右上角竖排朱砂印章，底部不再有名牌', async () => {
+    const { createCanvas } = await import('@napi-rs/canvas');
+    const { drawCard, cardSize } = await import('../src/cards/cardArt');
+    const { w, h } = cardSize(512);
+    const canvas = createCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+    drawCard(
+      ctx,
+      { id: 'seal', name: '曹操', kind: 'person', subtitle: '不该被画出来', era: '东汉', details: '简介也不该被画出来' },
+      { width: w },
+    );
+
+    // 在一个区域里找最偏红的像素：印章框是朱砂色，画面底色不是
+    const redScore = (x: number, y: number, rw: number, rh: number) => {
+      const data = ctx.getImageData(x, y, rw, rh).data;
+      let best = 0;
+      for (let i = 0; i < data.length; i += 4) best = Math.max(best, data[i] - data[i + 1]);
+      return best;
+    };
+    expect(redScore(Math.round(w * 0.84), Math.round(w * 0.03), Math.round(w * 0.14), Math.round(h * 0.2))).toBeGreaterThan(80);
+    expect(redScore(Math.round(w * 0.1), Math.round(h * 0.82), Math.round(w * 0.8), Math.round(h * 0.16))).toBeLessThan(50);
+  });
+
+  it('印章位置与内边距随样式配置变化', async () => {
+    const { createCanvas } = await import('@napi-rs/canvas');
+    const { drawCard, cardSize } = await import('../src/cards/cardArt');
+    const { w, h } = cardSize(512);
+    const card = { id: 'seal-pos', name: '曹操', kind: 'person' };
+
+    const sealBox = (style?: Record<string, number>) => {
+      const canvas = createCanvas(w, h);
+      const ctx = canvas.getContext('2d');
+      drawCard(ctx, card, { width: w, style });
+      const x0 = Math.round(w * 0.6);
+      const y1 = Math.round(h * 0.4);
+      const data = ctx.getImageData(x0, 0, w - x0, y1).data;
+      let minX = Infinity, minY = Infinity, maxX = -1, maxY = -1;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] - data[i + 1] > 60 && data[i] > 120) {
+          const p = i / 4;
+          const x = x0 + (p % (w - x0));
+          const y = Math.floor(p / (w - x0));
+          minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+          minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+        }
+      }
+      return { minX, minY, maxX, maxY };
+    };
+
+    const def = sealBox();
+    const moved = sealBox({ nameSealInsetX: 0.1, nameSealInsetY: 0.08 });
+    // 留白变大 → 印章往左、往下
+    expect(moved.maxX).toBeLessThan(def.maxX - w * 0.06);
+    expect(moved.minY).toBeGreaterThan(def.minY + w * 0.05);
+    // 上下内边距变大 → 印章框更高
+    const taller = sealBox({ nameSealPadY: 0.03 });
+    expect(taller.maxY - taller.minY).toBeGreaterThan(def.maxY - def.minY);
+    // 左右内边距变大 → 印文缩小 → 印章框变矮
+    const smaller = sealBox({ nameSealPadX: 0.03 });
+    expect(smaller.maxY - smaller.minY).toBeLessThan(def.maxY - def.minY);
   });
 });
 
@@ -436,5 +499,70 @@ describe('ⓘ 运镜（卡牌飞到屏幕左半边，右侧放简介）', () => 
     expect(layout.ndcX).toBe(0);
     const p = focusPose(9 / 16);
     expect(p.pz).toBeGreaterThan(focusPose(16 / 9).pz);
+  });
+});
+
+describe('首页草稿清理', () => {
+  it('deleteLocalDraft 只清掉指定项目的本机草稿', async () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => { mem.set(k, v); },
+      removeItem: (k: string) => { mem.delete(k); },
+      key: (i: number) => [...mem.keys()][i] ?? null,
+      get length() { return mem.size; },
+    });
+    const { projectStorageKey, deleteLocalDraft, listLocalDrafts } = await import('../src/store');
+    localStorage.setItem(projectStorageKey('a'), JSON.stringify({ id: 'a', updatedAt: '2026-01-01' }));
+    localStorage.setItem(projectStorageKey('b'), JSON.stringify({ id: 'b', updatedAt: '2026-01-02' }));
+    expect(listLocalDrafts().map((d) => d.id)).toEqual(['b', 'a']);
+
+    deleteLocalDraft('a');
+    expect(localStorage.getItem(projectStorageKey('a'))).toBeNull();
+    expect(listLocalDrafts().map((d) => d.id)).toEqual(['b']);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('牌库作为卡牌数据的唯一真相来源', () => {
+  it('resolveCardArt 同 id 时以牌库为准，项目卡只补牌库缺项', async () => {
+    const { api } = await import('../src/api');
+    const spy = vi.spyOn(api, 'listDecks').mockResolvedValue([
+      {
+        id: 'deck-1', title: '牌组', cards: [
+          {
+            id: 'caocao', kind: 'person', name: '牌库曹操', subtitle: '牌库副标题',
+            summary: '牌库一句话', details: '牌库详细简介',
+            styleId: 'style-library', portrait: '/lib.png', video: '/lib.mp4',
+          },
+          { id: 'plain', kind: 'person', name: '无样式卡' },
+        ],
+      },
+    ] as never);
+    const { loadDeckStyles, resolveStyleId, resolveCardArt } = await import('../src/three/cardTexture');
+    await loadDeckStyles();
+    expect(resolveStyleId({ id: 'caocao' })).toBe('style-library');
+    expect(resolveStyleId({ id: 'caocao', styleId: 'style-own' })).toBe('style-library');
+    expect(resolveStyleId({ id: 'plain' })).toBeUndefined();
+    expect(resolveStyleId({ id: 'missing' })).toBeUndefined();
+
+    const projectCard = {
+      id: 'caocao', kind: 'person', name: '项目曹操', summary: '项目简介', portrait: '/own.png',
+      caption: '项目独有铭文',
+    } as never;
+    const merged = resolveCardArt(projectCard);
+    expect(merged.name).toBe('牌库曹操');
+    expect(merged.summary).toBe('牌库一句话');
+    expect(merged.details).toBe('牌库详细简介');
+    expect(merged.portrait).toBe('/lib.png');
+    expect(merged.video).toBe('/lib.mp4');
+    expect(merged.styleId).toBe('style-library');
+    // 牌库没有的字段仍由项目卡兜底
+    expect(merged.caption).toBe('项目独有铭文');
+
+    const plain = resolveCardArt({ id: 'plain', kind: 'person', name: '项目兜底', summary: '项目简介' } as never);
+    expect(plain.summary).toBe('项目简介');
+    expect(resolveCardArt({ id: 'missing', kind: 'person', name: '未知' } as never).portrait).toBeUndefined();
+    spy.mockRestore();
   });
 });

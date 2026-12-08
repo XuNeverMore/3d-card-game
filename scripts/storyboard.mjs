@@ -15,6 +15,7 @@ import { samples } from '../lib/samples.mjs';
 import { renderCardPng } from '../lib/card-render.mjs';
 import { registerFonts } from '../lib/fonts.mjs';
 import { drawQuad } from './lib/quad.mjs';
+import { CARD_WORLD_W as W, CARD_WORLD_H as H } from '../src/core/cardMetrics.ts';
 
 // 中文必须先注册字体，否则分镜图上的标题/字幕全是豆腐块
 const FONTS = registerFonts();
@@ -44,8 +45,7 @@ const RATIO = project.deck.stage.aspect === '9:16' ? 9 / 16
 const FW = RATIO < 1 ? Math.round(300 * RATIO) : 480;
 const FH = RATIO < 1 ? 300 : 270;
 const camera = new THREE.PerspectiveCamera(34, FW / FH, 0.1, 400);
-const W = 1.56;
-const H = 2.2;
+// W / H 来自 cardMetrics 全局比例
 
 const textures = new Map();
 for (const card of project.deck.cards) {

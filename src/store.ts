@@ -8,8 +8,11 @@ import { slugify } from './core/canonical';
 
 export type Mode = 'compose' | 'present';
 
-const LS_KEY = 'stagecraft.project.v1';
+/** 按项目 id 分存草稿：每个项目独立一份，互不覆盖 */
+const LS_PROJECT_PREFIX = 'stagecraft.project.v1.';
 const LS_UI = 'stagecraft.ui.v1';
+
+export const projectStorageKey = (id: string) => `${LS_PROJECT_PREFIX}${id}`;
 
 function loadLocal<T>(key: string): T | null {
   try {
@@ -17,6 +20,37 @@ function loadLocal<T>(key: string): T | null {
     return raw ? (JSON.parse(raw) as T) : null;
   } catch {
     return null;
+  }
+}
+
+/** 读取某个项目的本地草稿；无对应草稿时返回 null */
+export function readLocalProject(id: string): Project | null {
+  const raw = loadLocal<Project>(projectStorageKey(id));
+  return raw && raw.id === id ? raw : null;
+}
+
+/** 扫描本机所有项目草稿（供首页列出「本地草稿」用） */
+export function listLocalDrafts(): Project[] {
+  const out: Project[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith(LS_PROJECT_PREFIX)) continue;
+      const raw = loadLocal<Project>(key);
+      if (raw && raw.id) out.push(raw);
+    }
+  } catch {
+    /* localStorage 不可用时返回空 */
+  }
+  return out.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+}
+
+/** 删除某个项目的本机草稿（服务端记录需另行处理） */
+export function deleteLocalDraft(id: string) {
+  try {
+    localStorage.removeItem(projectStorageKey(id));
+  } catch {
+    /* localStorage 不可用时忽略 */
   }
 }
 
@@ -83,8 +117,9 @@ function recompile(project: Project): CompiledTimeline {
 
 function persist(project: Project | null) {
   try {
-    if (!project) localStorage.removeItem(LS_KEY);
-    else localStorage.setItem(LS_KEY, JSON.stringify(project));
+    if (!project) return;
+    // 按 id 分存：切换项目不会覆盖其他项目的草稿
+    localStorage.setItem(projectStorageKey(project.id), JSON.stringify(project));
   } catch {
     /* 配额超限时忽略 */
   }

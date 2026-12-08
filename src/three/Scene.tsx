@@ -204,7 +204,7 @@ export function SceneContents() {
           onHover={setHovered}
           focusPose={userFocusId === card.id ? focusTargetVars : null}
           onInfo={(id) => {
-            // ⓘ：不跳时间轴，只用镜头把这张卡推到左半边
+            // 双击卡面：不跳时间轴，只用镜头把这张卡推到左半边
             const target = project?.deck.cards.find((c) => c.id === id);
             selectCard(id);
             useStudio.getState().setPlaying(false);

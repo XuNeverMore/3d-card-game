@@ -4,14 +4,18 @@ import * as THREE from 'three';
 import type { Card, PaletteId } from '../core/schema';
 import {
   getCardCanvas, getBackCanvas, subscribePortraits, loadPortrait,
-  INFO_ICON_UV, TEX_W, TEX_H,
+  loadStyle, subscribeStyles, loadDeckStyles, resolveStyleId, resolveCardArt, subscribeDeckStyles,
 } from './cardTexture';
 import { CARD_W, CARD_H } from '../core/layout';
+import { CARD_THICKNESS } from '../core/cardMetrics';
 import { frameBus } from './bus';
+import { cardSize, drawCard } from '../cards/cardArt';
+import { transport } from '../player';
+import { useStudio } from '../store';
 
 const W = CARD_W;
 const H = CARD_H;
-const THICK = 0.045;
+const THICK = CARD_THICKNESS;
 
 interface CardMeshProps {
   card: Card;
@@ -20,24 +24,10 @@ interface CardMeshProps {
   selected: boolean;
   onHover: (id: string | null) => void;
   onSelect: (id: string) => void;
-  /** 点卡面右下角的 ⓘ：进入讲解（运镜到屏幕左半边） */
+  /** 双击卡面：进入讲解（运镜到屏幕左半边） */
   onInfo: (id: string) => void;
   /** 这张卡正在被讲解时的目标位姿（由场景按画幅算好）；null = 跟随时间轴 */
   focusPose: { x: number; y: number; z: number; rx: number; ry: number; s: number; glow: number } | null;
-}
-
-/** 说明图标 ⓘ 的悬停热区（略微放大，手指/鼠标都好点） */
-function isInfoHit(e: ThreeEvent<PointerEvent | MouseEvent>): boolean {
-  const uv = e.uv;
-  if (!uv) return false;
-  // three 的 uv 原点在纹理左下角，而画布坐标原点在左上角，所以 v 要翻过来。
-  // uv 是「按贴图宽高归一化」的，纵轴要乘宽高比才是真正的圆形热区。
-  const u = uv.x;
-  const vTop = 1 - uv.y;
-  const du = u - INFO_ICON_UV.u;
-  const dv = (vTop - INFO_ICON_UV.vTop) * (TEX_H / TEX_W);
-  const r = INFO_ICON_UV.r * 1.45;
-  return Math.sqrt(du * du + dv * dv) <= r;
 }
 
 export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, onInfo, focusPose }: CardMeshProps) {
@@ -46,21 +36,72 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
   const focused = useRef({ active: false, t: 0 });
   const glowRef = useRef<THREE.Mesh>(null);
   const [portraitTick, setPortraitTick] = useState(0);
-  const [infoHover, setInfoHover] = useState(false);
+  // 图片素材（立绘 / 装饰）异步加载完成后触发重画
+  const [artTick, setArtTick] = useState(0);
+  const video = useRef<HTMLVideoElement | null>(null);
+  const drawnVideoTime = useRef(-1);
+  // 渲染用的卡：牌库是唯一真相来源，项目卡只给牌库缺的字段兜底
+  const renderCard = resolveCardArt(card);
+  const videoStart = useStudio((state) => state.timeline?.beats.find(({ beat }) =>
+    beat.type === 'card' && beat.cardId === card.id)?.start ?? 0);
 
-  // 立绘是异步加载的：加载完重画一次卡面（卡面由「一张图 + 名字 + ⓘ」组成）
-  useEffect(() => subscribePortraits(() => setPortraitTick((t) => t + 1)), []);
   useEffect(() => {
-    if (card.portrait) loadPortrait(card.portrait);
-  }, [card.portrait]);
+    if (!renderCard.video) return;
+    const element = document.createElement('video');
+    element.muted = true;
+    element.playsInline = true;
+    element.loop = true;
+    element.preload = 'auto';
+    element.src = renderCard.video;
+    video.current = element;
+    drawnVideoTime.current = -1;
+    return () => {
+      video.current = null;
+      element.pause();
+      element.removeAttribute('src');
+      element.load();
+    };
+  }, [renderCard.video]);
+
+  // 卡面样式：同 id 以牌库为准
+  const styleId = resolveStyleId(renderCard);
+  // 立绘 / 装饰素材是异步加载的：加载完重画一次卡面
+  useEffect(() => {
+    const offPortrait = subscribePortraits(() => setPortraitTick((t) => t + 1));
+    const offStyle = subscribeStyles(() => setArtTick((t) => t + 1));
+    const offDeck = subscribeDeckStyles(() => {
+      const rc = resolveCardArt(card);
+      if (rc.portrait) loadPortrait(rc.portrait);
+      const id = resolveStyleId(rc);
+      if (id) void loadStyle(id);
+      setArtTick((t) => t + 1);
+    });
+    void loadDeckStyles();
+    return () => { offPortrait(); offStyle(); offDeck(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card.id]);
+  useEffect(() => {
+    if (renderCard.portrait) loadPortrait(renderCard.portrait);
+  }, [renderCard.portrait]);
+  useEffect(() => {
+    if (styleId) void loadStyle(styleId);
+  }, [styleId]);
 
   const { frontTex, backTex, sideMat } = useMemo(() => {
-    const canvas = getCardCanvas(card, { palette });
+    const still = getCardCanvas(renderCard, { palette });
+    let canvas = still;
+    if (renderCard.video) {
+      const { w, h } = cardSize(512);
+      canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d')?.drawImage(still, 0, 0, w, h);
+    }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     tex.needsUpdate = true;
-    const back = new THREE.CanvasTexture(getBackCanvas(palette));
+    const back = new THREE.CanvasTexture(getBackCanvas(palette, styleId));
     back.colorSpace = THREE.SRGBColorSpace;
     return {
       frontTex: tex,
@@ -68,7 +109,9 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
       sideMat: new THREE.MeshStandardMaterial({ color: '#20201c', roughness: 0.7, metalness: 0.35 }),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [card.id, card.name, card.kind, card.summary, card.details, card.stats, card.subtitle, card.tags, card.era, card.color, card.caption, card.portrait, palette, portraitTick]);
+  }, [card.id, card.name, card.kind, card.summary, card.details, card.stats, card.subtitle, card.tags, card.era, card.color, card.caption, renderCard.portrait, renderCard.video, styleId, palette, portraitTick, artTick]);
+
+  useEffect(() => { drawnVideoTime.current = -1; }, [frontTex]);
 
   useEffect(() => () => {
     frontTex.dispose();
@@ -85,6 +128,10 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
     // 材质顺序: +x, -x, +y, -y, +z, -z
     return [sideMat, sideMat, sideMat, sideMat, front, back];
   }, [frontTex, backTex, sideMat]);
+  useEffect(() => () => {
+    mats[4].dispose();
+    mats[5].dispose();
+  }, [mats]);
 
   // 卡牌板：宽 W、高 H、厚 THICK，正面朝 +Z（材质槽 4）。
   const geometry = useMemo(() => new THREE.BoxGeometry(W, H, THICK, 1, 1, 1), []);
@@ -99,6 +146,7 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
     // 点 ⓘ 时这张卡可能还没出场（不在这几幕里）——那就按讲解位姿直接把它叫出来
     if (!tracked && !focusPose) {
       g.visible = false;
+      video.current?.pause();
       return;
     }
     const view = tracked ?? {
@@ -106,6 +154,31 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
       rx: focusPose!.rx, ry: focusPose!.ry, s: focusPose!.s, o: 1, glow: 0, focused: true,
     };
     g.visible = focusPose ? true : view.o > 0.01;
+    const clip = video.current;
+    if (clip && g.visible && clip.readyState >= 1) {
+      const playing = transport.playing && !focusPose;
+      const elapsed = Math.max(0, st.time - videoStart);
+      const target = Number.isFinite(clip.duration) && clip.duration > 0 ? elapsed % clip.duration : elapsed;
+      const drift = Math.abs(clip.currentTime - target);
+      if (!clip.seeking && drift > (playing ? 0.2 : 0.04)) clip.currentTime = target;
+      if (playing) {
+        clip.playbackRate = transport.speed;
+        if (clip.paused) void clip.play().catch(() => {});
+      } else if (!clip.paused) {
+        clip.pause();
+      }
+      if (!clip.seeking && clip.readyState >= 2 && drawnVideoTime.current !== clip.currentTime) {
+        const canvas = frontTex.image as HTMLCanvasElement;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          drawCard(ctx, card, { palette, width: canvas.width, image: clip });
+          drawnVideoTime.current = clip.currentTime;
+          frontTex.needsUpdate = true;
+        }
+      }
+    } else if (clip && !clip.paused) {
+      clip.pause();
+    }
     // YXZ：先绕世界 Y 自转（平放时等于在桌面上转动），再绕 X 倾倒。
     // 讲解中的卡牌目标位姿改由 focusPose 给出（左半边、立起、放大），其余仍跟随时间轴。
     const want = focusPose;
@@ -137,7 +210,7 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
 
     const front = mats[4] as THREE.MeshStandardMaterial;
     const glow = view.glow + ((want?.glow ?? view.glow) - view.glow) * k;
-    const targetEmissive = glow * 0.35 + (hovered ? 0.16 : 0) + (selected ? 0.08 : 0) + (infoHover ? 0.14 : 0);
+    const targetEmissive = glow * 0.35 + (hovered ? 0.16 : 0) + (selected ? 0.08 : 0);
     front.emissive.set('#d9b678');
     front.emissiveIntensity += (targetEmissive - front.emissiveIntensity) * Math.min(1, dt * 6);
     const alpha = focusPose ? 1 : view.o;
@@ -162,13 +235,6 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
     }
   });
 
-  const handleMove = (e: ThreeEvent<PointerEvent>) => {
-    const hit = isInfoHit(e);
-    if (hit !== infoHover) {
-      setInfoHover(hit);
-      document.body.style.cursor = hit ? 'pointer' : '';
-    }
-  };
   const handleOver = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
     onHover(card.id);
@@ -176,7 +242,6 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
   };
   const handleOut = () => {
     onHover(null);
-    setInfoHover(false);
     document.body.style.cursor = '';
   };
 
@@ -188,16 +253,16 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
         castShadow
         receiveShadow
         onPointerOver={handleOver}
-        onPointerMove={handleMove}
         onPointerOut={handleOut}
         onClick={(e) => {
           e.stopPropagation();
-          // 点 ⓘ：直接进入讲解位（运镜到左半边 + 右侧出简介）；点卡面其它地方：选中并跳到这一幕
-          if (isInfoHit(e)) {
-            onInfo(card.id);
-            return;
-          }
+          // 单击：选中并跳到这一幕
           onSelect(card.id);
+        }}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          // 双击：进入讲解位（运镜到左半边 + 看简介）
+          onInfo(card.id);
         }}
       />
       {/* 背光光晕 */}
@@ -208,5 +273,3 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
     </group>
   );
 }
-
-export const CARD_TEX_ASPECT = TEX_W / TEX_H;

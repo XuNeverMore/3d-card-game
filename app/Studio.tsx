@@ -18,10 +18,10 @@ const StudioApp = dynamic(() => import('../src/App').then((m) => m.App), {
   ),
 });
 
-export function Studio() {
+export function Studio({ projectId }: { projectId?: string }) {
   return (
     <ErrorBoundary>
-      <StudioApp />
+      <StudioApp projectId={projectId} />
     </ErrorBoundary>
   );
 }

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { renderCardPng } from '../lib/card-render.mjs';
 import { samples } from '../lib/samples.mjs';
+import { cardSize } from '../src/core/cardMetrics.ts';
 
 const outDir = path.resolve(process.argv[2] || 'preview');
 const onlyId = process.argv[3];
@@ -21,7 +22,7 @@ for (const card of cards) {
   const png = await renderCardPng(card, { palette: deck.stage?.palette ?? 'ink' });
   fs.writeFileSync(path.join(outDir, `${card.id}.png`), png);
   const halfW = 512;
-  const halfH = Math.round(halfW * (4.2 / 3));
+  const halfH = cardSize(halfW).h;
   const half = createCanvas(halfW, halfH);
   const img = await loadImage(png);
   half.getContext('2d').drawImage(img, 0, 0, halfW, halfH);
@@ -33,7 +34,7 @@ for (const card of cards) {
 if (!onlyId) {
   const cols = 4;
   const tw = 300;
-  const th = Math.round(300 * (4.2 / 3)); // 卡面比例 3:4.2
+  const th = cardSize(300).h; // 卡面比例由 cardMetrics.CARD_ASPECT 统一定义
   const rows = Math.ceil(cards.length / cols);
   const sheet = createCanvas(cols * tw, rows * th);
   const ctx = sheet.getContext('2d');

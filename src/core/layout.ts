@@ -4,6 +4,7 @@
  */
 import { seeded } from './random';
 import type { LayoutId } from './schema';
+import { CARD_ASPECT, CARD_WORLD_W } from './cardMetrics';
 
 export interface Slot {
   x: number;
@@ -13,9 +14,9 @@ export interface Slot {
   depth: number;
 }
 
-/** 卡牌尺寸：宽 1.56，高按卡面比例 3:4.2 推导（与 cardArt 的 TEX_W/TEX_H 一致） */
-export const CARD_W = 1.56;
-export const CARD_RATIO = 3 / 4.2;
+/** 卡牌尺寸：来自 cardMetrics 全局比例，改 CARD_ASPECT 即可整体调整 */
+export const CARD_W = CARD_WORLD_W;
+export const CARD_RATIO = CARD_ASPECT;
 export const CARD_H = CARD_W / CARD_RATIO;
 
 export function computeSlots(layout: LayoutId, count: number, spacing = 1): Slot[] {

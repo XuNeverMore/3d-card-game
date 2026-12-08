@@ -11,6 +11,7 @@ import { toast } from '../ui/toast';
 import { InfoPanel } from './InfoPanel';
 import { InfoHint } from './InfoHint';
 import { focusBus } from './bus';
+import { resolveCardArt, subscribeDeckStyles } from './cardTexture';
 
 /**
  * 舞台视口：
@@ -26,6 +27,9 @@ export function StageView() {
   const [frame, setFrame] = useState<FrameState | null>(null);
   // ⓘ 面板开着时，时间轴那套讲解面板让位（否则两块简介会叠在一起）
   const [infoOpen, setInfoOpen] = useState(false);
+  // 牌库索引到位后，讲解面板里的卡牌文字要换成牌库版本
+  const [, setDeckTick] = useState(0);
+  useEffect(() => subscribeDeckStyles(() => setDeckTick((t) => t + 1)), []);
   useEffect(() => {
     const sync = () => setInfoOpen(Boolean(focusBus.request));
     sync();
@@ -119,7 +123,7 @@ export function StageView() {
 
       {/* 讲解面板：卡牌被运镜推到左半边后，右侧展开完整简介（放映/录制时同样出现） */}
       {!infoOpen && focusCard && frame && frame.focus.panel > 0.01 && (
-        <FocusPanel card={focusCard} progress={frame.focus.panel} readonly={isPresent} portrait={ratio < 1} />
+        <FocusPanel card={resolveCardArt(focusCard)} progress={frame.focus.panel} readonly={isPresent} portrait={ratio < 1} />
       )}
       {/* 点 ⓘ 手动讲解：不依赖时间轴，直接接管右侧简介 */}
       {!isPresent && <InfoPanel portrait={ratio < 1} />}

@@ -1,23 +1,33 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { api, type DeckRecord, type ProjectSummary } from '../api';
 import { useStudio } from '../store';
 import { openProject } from './persist';
-import { toast } from './toast';
+import { toast, useToast } from './toast';
 import { parseProject, extractJson } from '../core/validate';
 import type { Card } from '../core/schema';
-import { KIND_META } from './kindMeta';
-
-interface Props { onClose: () => void }
+import { CardFace, CardMediaField } from './CardMedia';
+import { CardViewer } from './CardViewer';
+import { resolveCardArt } from '../three/cardTexture';
+import { downloadBlob } from './download';
 
 type Tab = 'decks' | 'cards' | 'projects';
 
-export function LibraryModal({ onClose }: Props) {
+export function LibraryPage() {
+  const router = useRouter();
+  const onClose = () => router.push('/');
   const [tab, setTab] = useState<Tab>('decks');
   const [decks, setDecks] = useState<DeckRecord[]>([]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [offline, setOffline] = useState(false);
   const project = useStudio((s) => s.project);
   const setPanel = useStudio((s) => s.setPanel);
+  const toasts = useToast((s) => s.items);
+  const [editing, setEditing] = useState<{ deckId: string; card: Card } | null>(null);
+  const [savingMedia, setSavingMedia] = useState(false);
+  const [viewing, setViewing] = useState<{ card: Card; back: boolean } | null>(null);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
 
   const refresh = async () => {
     try {
@@ -30,7 +40,25 @@ export function LibraryModal({ onClose }: Props) {
     }
   };
 
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  const saveMedia = async () => {
+    if (!editing || savingMedia || uploadingMedia) return;
+    setSavingMedia(true);
+    const { deckId, card } = editing;
+    try {
+      const deck = await api.updateCardMedia(deckId, card.id, { portrait: card.portrait, video: card.video });
+      setDecks((previous) => previous.map((item) => item.id === deckId ? deck : item));
+      setEditing(null);
+      toast('卡牌媒体已保存到牌库', 'ok');
+    } catch {
+      toast('卡牌媒体保存失败，请重试', 'error');
+    } finally {
+      setSavingMedia(false);
+    }
+  };
 
   const allCards = useMemo(() => {
     const map = new Map<string, { card: Card; deck: string; deckId: string }>();
@@ -62,7 +90,7 @@ export function LibraryModal({ onClose }: Props) {
     const res = openProject(payload);
     if (res.ok) {
       toast(`已应用牌组「${d.title}」`, 'ok');
-      onClose();
+      router.push(`/project/${encodeURIComponent(res.project!.id)}`);
     } else toast(res.issues[0], 'error');
   };
 
@@ -81,7 +109,7 @@ export function LibraryModal({ onClose }: Props) {
     const res = openProject(json);
     if (res.ok) {
       toast('导入成功', 'ok');
-      onClose();
+      router.push(`/project/${encodeURIComponent(res.project!.id)}`);
     } else toast(`导入失败：${res.issues[0]}`, 'error');
   };
 
@@ -92,23 +120,25 @@ export function LibraryModal({ onClose }: Props) {
   };
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="modal wide" onClick={(e) => e.stopPropagation()}>
+    <main className="library-page">
         <div className="modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <span className="modal-title">牌库</span>
+            <h1 className="modal-title">牌库</h1>
             <div className="seg">
               <button className={tab === 'decks' ? 'on' : ''} onClick={() => setTab('decks')}>牌组 {decks.length}</button>
               <button className={tab === 'cards' ? 'on' : ''} onClick={() => setTab('cards')}>卡牌 {allCards.length}</button>
               <button className={tab === 'projects' ? 'on' : ''} onClick={() => setTab('projects')}>项目 {projects.length}</button>
             </div>
           </div>
-          <button className="close-x" onClick={onClose}>×</button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Link className="btn small" href="/styles">卡面样式</Link>
+            <Link className="btn" href="/">← 返回工作台</Link>
+          </div>
         </div>
 
         <div style={{ padding: '10px 20px', display: 'flex', gap: 8, borderBottom: '1px solid var(--line-soft)', alignItems: 'center', flexWrap: 'wrap' }}>
           <button className="btn small primary" onClick={saveCurrentDeck} disabled={!project}>把当前牌组存入牌库</button>
-          <button className="btn small" onClick={() => setPanel('agentOpen', true)}>✦ 用 AI 生成新牌组</button>
+          <button className="btn small" onClick={() => { setPanel('agentOpen', true); onClose(); }}>✦ 用 AI 生成新牌组</button>
           <label className="btn small" style={{ cursor: 'pointer' }}>
             导入 JSON
             <input type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importJson(f); e.target.value = ''; }} />
@@ -153,33 +183,25 @@ export function LibraryModal({ onClose }: Props) {
           )}
 
           {tab === 'cards' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(178px,1fr))', gap: 10 }}>
-              {allCards.map(({ card, deck, deckId }) => (
-                <div key={`${deckId}-${card.id}`} style={{ border: '1px solid var(--line)', borderRadius: 10, overflow: 'hidden', background: 'var(--panel-2)' }}>
-                  <div style={{
-                    height: 128,
-                    background: `linear-gradient(150deg, ${card.color ?? KIND_META[card.kind].color}, ${KIND_META[card.kind].color2})`,
-                    display: 'grid', placeItems: 'center', fontFamily: 'var(--font-serif)', fontSize: 30,
-                    color: 'rgba(250,244,232,.92)', position: 'relative', overflow: 'hidden',
-                  }}>
-                    <img
-                      src={`/api/preview/card/${encodeURIComponent(deckId)}/${encodeURIComponent(card.id)}`}
-                      alt={card.name}
-                      loading="lazy"
-                      style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top center', position: 'absolute', inset: 0 }}
-                      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
-                    />
-                    <span style={{ position: 'relative', opacity: 0.9 }}>{card.name.slice(0, 1)}</span>
+            <div className="library-card-grid">
+              {allCards.map(({ card, deck, deckId }) => {
+                const info = resolveCardArt(card);
+                return (
+                <article key={`${deckId}-${card.id}`} className="library-card">
+                  <CardFace card={card}
+                    onInspect={(back) => setViewing({ card, back })} />
+                  <div>
+                    <h2>{info.name}</h2>
+                    <p>{deck}{info.subtitle ? ` · ${info.subtitle}` : ''}</p>
+                    {info.summary && <p className="library-card-summary">{info.summary}</p>}
                   </div>
-                  <div style={{ padding: '8px 10px' }}>
-                    <div style={{ fontSize: 12, fontWeight: 500 }}>{card.name}</div>
-                    <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 2, height: 28, overflow: 'hidden' }}>{card.summary}</div>
+                  <div className="card-media-actions">
+                    <button className="btn small" onClick={() => setEditing({ deckId, card })}>编辑媒体</button>
+                    <button className="btn small" disabled={!project} onClick={() => addCardToDeck(card)}>取用</button>
                   </div>
-                  <div style={{ padding: '0 8px 8px', display: 'flex', gap: 5 }}>
-                    <button className="btn small" style={{ flex: 1 }} onClick={() => addCardToDeck(card)}>取用</button>
-                  </div>
-                </div>
-              ))}
+                </article>
+                );
+              })}
               {allCards.length === 0 && <div className="empty" style={{ gridColumn: '1/-1', height: 200 }}>牌库里还没有卡牌</div>}
             </div>
           )}
@@ -197,7 +219,7 @@ export function LibraryModal({ onClose }: Props) {
                     try {
                       const full = await fetch(`/api/projects/${p.id}`).then((r) => r.json());
                       const res = openProject(full);
-                      if (res.ok) onClose();
+                      if (res.ok) router.push(`/project/${encodeURIComponent(p.id)}`);
                       else toast(res.issues[0], 'error');
                     } catch { toast('载入失败', 'error'); }
                   }}>打开</button>
@@ -212,8 +234,25 @@ export function LibraryModal({ onClose }: Props) {
             </div>
           )}
         </div>
-      </div>
-    </div>
+        {viewing && <CardViewer {...viewing} onClose={() => setViewing(null)} />}
+        {editing && (
+          <div className="overlay">
+            <section className="modal" role="dialog" aria-modal="true" aria-label={`编辑${editing.card.name}的正面媒体`}>
+              <header className="modal-head"><h2 className="modal-title">{editing.card.name} · 正面媒体</h2></header>
+              <div className="modal-body">
+                <CardMediaField key={`${editing.deckId}-${editing.card.id}`} card={editing.card}
+                  onUploading={setUploadingMedia}
+                  onChange={(patch) => setEditing((current) => current && { ...current, card: { ...current.card, ...patch } })} />
+                <div className="card-media-actions">
+                  <button className="btn primary" disabled={savingMedia || uploadingMedia} onClick={() => void saveMedia()}>保存到牌库</button>
+                  <button className="btn" disabled={savingMedia || uploadingMedia} onClick={() => setEditing(null)}>取消</button>
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
+        <div className="toast-wrap">{toasts.map((item) => <div className="toast" key={item.id}>{item.text}</div>)}</div>
+    </main>
   );
 }
 
@@ -223,11 +262,3 @@ function coverFor(d: DeckRecord): string {
   return `linear-gradient(140deg, ${base}, #12100c 72%)`;
 }
 
-export function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStudio } from '../store';
 import { focusBus } from './bus';
 import { CARD_KIND_META, KIND_GLYPH, KIND_META } from '../ui/kindMeta';
+import { resolveCardArt, subscribeDeckStyles } from './cardTexture';
 
 /**
  * 卡牌详情面板（屏幕右侧）。
@@ -16,7 +17,11 @@ export function InfoPanel({ portrait }: { portrait?: boolean }) {
   const [cardId, setCardId] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const rafRef = useRef(0);
-  const card = useStudio((s) => (cardId ? s.project?.deck.cards.find((c) => c.id === cardId) ?? null : null));
+  // 牌库是卡牌数据的唯一真相来源，项目卡只给牌库缺项兜底
+  const [, setDeckTick] = useState(0);
+  useEffect(() => subscribeDeckStyles(() => setDeckTick((t) => t + 1)), []);
+  const rawCard = useStudio((s) => (cardId ? s.project?.deck.cards.find((c) => c.id === cardId) ?? null : null));
+  const card = rawCard ? resolveCardArt(rawCard) : null;
 
   // ⓘ 请求变化 → 换卡；请求清空 → 收起。
   // 面板的入场/退场进度由 3D 侧写进 focusBus.progress，这里只在「有动画要跟」时才读它。

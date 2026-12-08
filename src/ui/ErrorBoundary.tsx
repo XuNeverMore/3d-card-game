@@ -30,7 +30,17 @@ export class ErrorBoundary extends React.Component<Props, State> {
           <pre className="code" style={{ maxHeight: 220 }}>{this.state.error.message}\n{this.state.info}</pre>
           <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
             <button className="btn" onClick={() => this.setState({ error: null, info: '' })}>重试</button>
-            <button className="btn ghost" onClick={() => { localStorage.removeItem('stagecraft.project.v1'); location.reload(); }}>
+            <button className="btn ghost" onClick={() => {
+              try {
+                const keys: string[] = [];
+                for (let i = 0; i < localStorage.length; i++) {
+                  const k = localStorage.key(i);
+                  if (k && k.startsWith('stagecraft.project.v1.')) keys.push(k);
+                }
+                keys.forEach((k) => localStorage.removeItem(k));
+              } catch { /* ignore */ }
+              location.reload();
+            }}>
               清空本地草稿并刷新
             </button>
           </div>

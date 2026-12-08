@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { api, type AgentResult, type AgentStatus } from '../api';
 import { useStudio } from '../store';
 import { openProject } from './persist';
@@ -21,6 +22,7 @@ const DEMO_SCRIPT = `【玄武门之变】
 type Phase = 'idle' | 'running' | 'done' | 'error';
 
 export function AgentModal({ onClose }: Props) {
+  const router = useRouter();
   const [script, setScript] = useState(DEMO_SCRIPT);
   const [title, setTitle] = useState('');
   const [provider, setProvider] = useState('auto');
@@ -89,19 +91,19 @@ export function AgentModal({ onClose }: Props) {
   const apply = (replace: boolean) => {
     if (!pending) return;
     const payload = structuredClone(pending) as Record<string, unknown>;
-    if (!replace && useStudio.getState().project) {
-      // 保留当前剧本，只替换牌组
-      const cur = useStudio.getState().project!;
+    const cur = useStudio.getState().project;
+    if (!replace && cur) {
+      // 保留当前剧本，只替换牌组；仍留在同一个项目页
       (payload as { script?: unknown }).script = cur.script;
+      payload.id = cur.id;
     } else {
       payload.id = `proj-${Date.now().toString(36)}`;
     }
     const res = openProject(payload);
     if (res.ok) {
-      toast('已生成短片，开始播放', 'ok');
-      useStudio.getState().setTime(0);
-      setTimeout(() => useStudio.getState().setPlaying(true), 120);
+      toast('已生成短片，正在打开项目…', 'ok');
       onClose();
+      router.push(`/project/${encodeURIComponent(res.project!.id)}`);
     } else {
       setIssues(res.issues);
       setPhase('error');

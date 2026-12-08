@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { CardMediaField } from './CardMedia';
 import { useStudio } from '../store';
 import {
   ASPECTS, ASPECT_META,
@@ -156,8 +156,8 @@ function CardEditor({ card }: { card: Card }) {
       </div>
 
       <div className="section">
-        <div className="section-title">立绘</div>
-        <PortraitField card={card} onChange={(v) => set({ portrait: v })} />
+        <div className="section-title">正面媒体</div>
+        <CardMediaField key={card.id} card={card} onChange={set} />
       </div>
 
       <div className="section">
@@ -185,57 +185,6 @@ function CardEditor({ card }: { card: Card }) {
         </div>
       </div>
     </>
-  );
-}
-
-function PortraitField({ card, onChange }: { card: Card; onChange: (v: string | undefined) => void }) {
-  const fileRef = useRef<HTMLInputElement>(null);
-  const uploaded = card.portrait?.startsWith('data:') ?? false;
-  const pick = (file: File) => {
-    if (file.size > 3.2 * 1024 * 1024) {
-      toast('图片过大（>3MB），请先压缩', 'warn');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      onChange(String(reader.result));
-      toast('立绘已载入（随牌组 JSON 一起保存）', 'ok');
-    };
-    reader.readAsDataURL(file);
-  };
-
-  return (
-    <div>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-        <div style={{
-          width: 74, height: 96, borderRadius: 6, border: '1px solid var(--line)', flex: '0 0 auto',
-          background: card.portrait ? `center/cover url(${card.portrait})` : 'var(--panel-3)',
-          display: 'grid', placeItems: 'center', color: 'var(--text-faint)', fontSize: 10, overflow: 'hidden',
-        }}>
-          {!card.portrait && '无立绘'}
-        </div>
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <input
-            placeholder="图片 URL / 上传本地图片"
-            value={uploaded ? '（已上传本地图片）' : (card.portrait ?? '')}
-            onChange={(e) => onChange(e.target.value || undefined)}
-            readOnly={uploaded}
-          />
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button className="btn small" onClick={() => fileRef.current?.click()}>上传</button>
-            {card.portrait && <button className="btn small" onClick={() => onChange(undefined)}>清除</button>}
-          </div>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            hidden
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) pick(f); e.target.value = ''; }}
-          />
-        </div>
-      </div>
-      <div className="hint">留空则使用程序化纹章（推荐：先用纹章出片，之后再补立绘）。</div>
-    </div>
   );
 }
 

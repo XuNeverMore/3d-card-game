@@ -22,11 +22,13 @@ export const CardSchema = z.object({
   summary: z.string().max(120).optional(),
   details: z.string().max(6000).optional(),
   stats: z.array(zStat).max(3).optional(),
-  portrait: z.string().max(2048).optional(),
+  portrait: z.string().max(4_500_000).optional(),
+  video: z.string().regex(/^\/api\/card-media\/[a-f0-9]{64}\.(mp4|webm)$/).optional(),
   color: z.string().max(32).optional(),
   weather: z.enum(WEATHERS).optional(),
   terrain: z.enum(TERRAINS).optional(),
   caption: z.string().max(48).optional(),
+  styleId: z.string().max(64).optional(),
 });
 
 const beatBase = {
