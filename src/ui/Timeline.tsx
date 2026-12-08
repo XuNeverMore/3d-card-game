@@ -39,11 +39,21 @@ export function Timeline() {
     return out;
   }, [timeline?.duration]);
 
-  const onScrub = (e: React.MouseEvent<HTMLDivElement>) => {
-    // ruler 本身就在滚动容器里，rect 已经包含滚动偏移，不能再加 scrollLeft
-    const rect = e.currentTarget.getBoundingClientRect();
-    seek((e.clientX - rect.left) / PX_PER_SEC);
+  // 在刻度尺上按住拖动 = 连续擦洗（比"点击一次定位一次"顺手得多）
+  const onRulerDown = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const inner = scrollRef.current?.querySelector('.timeline-inner') as HTMLElement | null;
+    if (!inner) return;
     pause();
+    const at = (clientX: number) => seek((clientX - inner.getBoundingClientRect().left) / PX_PER_SEC);
+    at(e.clientX);
+    const move = (ev: PointerEvent) => at(ev.clientX);
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
   };
 
   const onDragHead = (e: React.PointerEvent) => {
@@ -107,7 +117,7 @@ export function Timeline() {
           <div
             className="timeline-ruler"
             style={{ width, cursor: 'ew-resize' }}
-            onMouseDown={onScrub}
+            onPointerDown={onRulerDown}
           >
             {ticks.map((t) => (
               <div key={t} className="tick" style={{ left: t * PX_PER_SEC }}>{t}s</div>
