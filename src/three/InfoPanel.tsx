@@ -60,7 +60,7 @@ export function InfoPanel({ portrait }: { portrait?: boolean }) {
   const kind = KIND_META[card.kind];
   const kindLabel = CARD_KIND_META[card.kind]?.label ?? '人物';
   const place = portrait
-    ? { left: '6%', right: '6%', bottom: '4%', top: 'auto', transform: `translateY(${(1 - progress) * 26}px)` }
+    ? { left: '5%', right: '5%', top: '52%', bottom: '3%', transform: `translateY(${(1 - progress) * 26}px)` }
     : { left: 'clamp(320px, 46%, 62%)', right: 'max(3%, 18px)', top: '50%', bottom: 'auto', transform: `translate(${(1 - progress) * 26}px, -50%)` };
 
   return (

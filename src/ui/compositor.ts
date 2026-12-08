@@ -170,7 +170,7 @@ export class FrameCompositor {
     ctx.translate(0, (1 - progress) * h * 0.03);
 
     // 竖屏：面板落在下方，但必须给字幕留出空间（字幕在 91.5% 高度）
-    const top = portrait ? h * 0.55 : h * 0.2;
+    const top = portrait ? h * 0.52 : h * 0.2;
     const left = portrait ? pad : w - pad - panelW;
 
     // 背板：一条竖向金色描边 + 向左/向下渐隐的暗底，和 DOM 面板一致
@@ -180,7 +180,7 @@ export class FrameCompositor {
     bg.addColorStop(0, 'rgba(10,8,6,.82)');
     bg.addColorStop(1, 'rgba(10,8,6,0)');
     ctx.fillStyle = bg;
-    ctx.fillRect(left - 14, top - 14, panelW + 28, portrait ? h * 0.29 : h * 0.5);
+    ctx.fillRect(left - 14, top - 14, panelW + 28, portrait ? h * 0.44 : h * 0.5);
     ctx.fillStyle = 'rgba(232,201,138,.5)';
     ctx.fillRect(left - 14, top - 10, 1.5, portrait ? h * 0.25 : h * 0.42);
 
@@ -209,7 +209,7 @@ export class FrameCompositor {
     ctx.font = `400 ${bodySize}px ${SANS}`;
     ctx.fillStyle = 'rgba(236,228,212,.9)';
     const body = card.details || card.summary || '';
-    const maxLines = portrait ? 4 : 7;
+    const maxLines = portrait ? 6 : 7;
     const lines = wrap(ctx, body.replace(/\n+/g, ' '), panelW).slice(0, maxLines);
     const lineH = bodySize * 1.66;
     lines.forEach((line, i) => ctx.fillText(line, left, y + i * lineH));

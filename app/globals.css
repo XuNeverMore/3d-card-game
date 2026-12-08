@@ -522,8 +522,8 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 @media (max-width: 900px), (max-aspect-ratio: 1/1) {
   .info-panel {
     width: auto; left: 5% !important; right: 5% !important;
-    bottom: 4% !important; top: auto !important;
-    transform: none !important; max-height: 52%;
+    top: 52% !important; bottom: 3% !important;
+    transform: none !important; max-height: none;
   }
 }
 

@@ -14,6 +14,7 @@ import { parseProject } from '../src/core/validate.ts';
 import { samples } from '../lib/samples.mjs';
 import { renderCardPng } from '../lib/card-render.mjs';
 import { registerFonts } from '../lib/fonts.mjs';
+import { drawQuad } from './lib/quad.mjs';
 
 // 中文必须先注册字体，否则分镜图上的标题/字幕全是豆腐块
 const FONTS = registerFonts();
@@ -73,38 +74,6 @@ const SKY = {
 function projectPoint(x, y, z) {
   const v = new THREE.Vector3(x, y, z).project(camera);
   return [((v.x + 1) / 2) * FW, ((1 - v.y) / 2) * FH, v.z];
-}
-
-/** 用两个三角形做仿射贴图，近似透视（比包围盒准确得多） */
-function drawQuad(ctx, img, pts) {
-  const [p0, p1, p2, p3] = pts;
-  const iw = img.width;
-  const ih = img.height;
-  const drawTri = (a, b, c, ua, ub, uc) => {
-    const denom = (ub[0] - ua[0]) * (uc[1] - ua[1]) - (uc[0] - ua[0]) * (ub[1] - ua[1]);
-    if (Math.abs(denom) < 1e-6) return;
-    const a11 = ((b[0] - a[0]) * (uc[1] - ua[1]) - (c[0] - a[0]) * (ub[1] - ua[1])) / denom;
-    const a21 = ((b[1] - a[1]) * (uc[1] - ua[1]) - (c[1] - a[1]) * (ub[1] - ua[1])) / denom;
-    const a12 = ((c[0] - a[0]) * (ub[0] - ua[0]) - (b[0] - a[0]) * (uc[0] - ua[0])) / denom;
-    const a22 = ((c[1] - a[1]) * (ub[0] - ua[0]) - (b[1] - a[1]) * (uc[0] - ua[0])) / denom;
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(a[0], a[1]);
-    ctx.lineTo(b[0], b[1]);
-    ctx.lineTo(c[0], c[1]);
-    ctx.closePath();
-    ctx.clip();
-    ctx.transform(a11, a21, a12, a22, a[0] - a11 * ua[0] - a12 * ua[1], a[1] - a21 * ua[0] - a22 * ua[1]);
-    ctx.drawImage(img, 0, 0, iw, ih);
-    ctx.restore();
-  };
-  // 卡面 UV：左上(0,0) 右上(1,0) 右下(1,1) 左下(0,1)
-  const u0 = [0, 0];
-  const u1 = [iw, 0];
-  const u2 = [iw, ih];
-  const u3 = [0, ih];
-  drawTri(p0, p1, p2, u0, u1, u2);
-  drawTri(p0, p2, p3, u0, u2, u3);
 }
 
 for (let fi = 0; fi < frames.length; fi++) {

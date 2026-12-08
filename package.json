@@ -12,7 +12,8 @@
     "test": "vitest run",
     "render:cards": "node --import tsx scripts/render-cards.mjs",
     "render:storyboard": "node --import tsx scripts/storyboard.mjs",
-    "render:composite": "node --import tsx scripts/composite-preview.mjs"
+    "render:composite": "node --import tsx scripts/composite-preview.mjs",
+    "render:focus": "node --import tsx scripts/focus-mock.mjs"
   },
   "dependencies": {
     "@fontsource/noto-sans-sc": "^5.3.2",

@@ -7,6 +7,11 @@
 
 ![卡面](docs/screenshots/cards-contact-sheet.png)
 
+点卡面右下角的 ⓘ，镜头会把这张卡推到屏幕左半边，右侧展开完整简介（横屏 / 竖屏两套构图）：
+
+![讲解 · 横屏](docs/screenshots/focus-landscape.png)
+![讲解 · 竖屏](docs/screenshots/focus-portrait.png)
+
 ---
 
 ## 30 秒上手
@@ -110,6 +115,7 @@ npm run render:cards -- preview                  # 把样例牌组的卡面渲�
 npm run render:storyboard -- out 16 zhenghe      # 分镜图（样例：chibi / zhenghe，步长 16 秒）
 npm run render:storyboard -- out 16 chibi 9:16   # 竖屏分镜
 npm run render:composite -- out chibi 9:16       # 录制合成帧（标题卡/面板/字幕）
+npm run render:focus -- out 16:9                 # 「点 ⓘ 之后」的构图预览（不用开浏览器）
 ```
 
 改相机 / 布局 / 特效之后，先看分镜图，再开浏览器——一条命令就能判断构图对不对。

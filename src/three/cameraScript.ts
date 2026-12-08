@@ -235,7 +235,8 @@ export const FOCUS_CARD = { x: -1.34, y: 1.5, z: 2.35, s: 1.26 };
  */
 export function focusLayout(aspect: number) {
   return aspect < 1.05
-    ? { ndcX: 0, ndcY: 0.3, widthShare: 0.66, heightShare: 0.5 }
+    // 竖屏：卡牌占住画面上半部（顶到 6%~50%），下半部整块留给简介
+    ? { ndcX: 0, ndcY: 0.44, widthShare: 0.62, heightShare: 0.42 }
     : { ndcX: -0.46, ndcY: 0.04, widthShare: 0.42, heightShare: 0.86 };
 }
 
