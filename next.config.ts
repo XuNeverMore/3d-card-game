@@ -3,9 +3,9 @@ import type { NextConfig } from 'next';
 /**
  * 史卡 STAGECRAFT —— Next.js 配置
  *
- * · 卡面 PNG 由服务端用 @napi-rs/canvas 渲染，属于原生模块，必须外部化（不打进 bundle）。
+ * · @napi-rs/canvas 是原生模块（服务端出卡面 PNG 用），必须外部化，不能打进 bundle。
  * · 开发服务器在 Arena 预览里通过 `https://<port>-<sandbox>.e2b.app` 代理访问，
- *   所以放行这类来源的 dev 请求（否则 HMR / RSC 请求会被拦）。
+ *   所以要放行这类来源的 dev 请求（否则 HMR / RSC 请求会被拦）。
  */
 const nextConfig: NextConfig = {
   reactStrictMode: true,
