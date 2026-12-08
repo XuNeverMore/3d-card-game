@@ -8,6 +8,8 @@ import { frameBus } from './bus';
 import { type FrameState } from '../core/timeline';
 import { ASPECT_META } from '../core/schema';
 import { toast } from '../ui/toast';
+import { InfoPanel } from './InfoPanel';
+import { InfoHint } from './InfoHint';
 
 /**
  * 舞台视口：
@@ -107,10 +109,13 @@ export function StageView() {
         </div>
       )}
 
-      {/* 讲解面板：放大卡牌旁的文字（放映/录制时同样要出现，这是成片的核心信息） */}
+      {/* 讲解面板：卡牌被运镜推到左半边后，右侧展开完整简介（放映/录制时同样出现） */}
       {focusCard && frame && frame.focus.panel > 0.01 && (
         <FocusPanel card={focusCard} progress={frame.focus.panel} readonly={isPresent} portrait={ratio < 1} />
       )}
+      {/* 点 ⓘ 手动讲解：不依赖时间轴，直接接管右侧简介 */}
+      {!isPresent && <InfoPanel portrait={ratio < 1} />}
+      {!isPresent && <InfoHint />}
 
       {isPresent && <PresentHud frame={frame} />}
       {recording && (

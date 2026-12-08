@@ -13,7 +13,7 @@
 
 ```bash
 npm install
-npm run dev          # → http://localhost:5173
+npm run dev          # → http://localhost:3000
 ```
 
 打开页面 → 选「赤壁」样例 → 空格播放 → 按 `P` 进入放映模式 → 导出里点「开始录制」，得到 WebM。
@@ -21,8 +21,8 @@ npm run dev          # → http://localhost:5173
 想用 AI 拆自己的脚本：右上角 **✦ AI 拆解**，粘贴脚本即可（没装 CLI 也能用，会走内置规则引擎）。
 
 ```bash
-npm run build && npm start   # 生产模式（单端口同时托管 API 与前端）
-npm test                     # 30 条核心测试
+npm run build && npm start   # 生产模式（Next 单进程同时托管页面与 /api/*）
+npm test                     # 36 条核心测试
 ```
 
 ## 它解决什么问题
@@ -44,8 +44,10 @@ Project = Deck（资产，可复用） + Script（编排，一次性）
                 卡牌 + 舞台默认值      8 种分镜（出牌/旁白/场景/特效/调度/走位/片头/片尾）
 ```
 
-- **卡牌**：人物 / 事件 / 地点 / 势力 / 器物 / 概念。卡面有名字、官职、年代印章、一句话、详细简介节选、最多 3 条数值。
-- **讲解位**：说话人讲到某个人物时，卡牌飞到镜头前立起，右侧浮出完整简介 —— 这是本产品最核心的交互。
+- **卡牌**：人物 / 事件 / 地点 / 势力 / 器物 / 概念。**卡面主体是一整张图**，带金色纹样的边框盖在图上，只写名字（与职位/年代），
+  一句话与详细简介全部收进右下角的 **ⓘ**。信息密度降下来，一张牌才像一张牌。
+- **讲解位（ⓘ）**：点卡面右下角的 ⓘ，镜头会把这张卡**运镜推到屏幕左半边**，右侧浮出完整简介 —— 这是本产品最核心的交互。
+  播放到「讲解幕」时也是同一套运镜，所以手动看和成片里看到的是同一个画面。
 - **舞台**：5 种排布 × 6 种机位 × 6 种地形 × 7 种天气 × 4 个时段 × 6 套配色 × 4 种画幅。
 - **画幅**：16:9（B站/视频号）、9:16（抖音/快手）、4:5（小红书）、1:1。切画幅时机位、间距、面板位置全部自动重排。
 - **特效库**：下雨、暴风雨、雾、雪、战场火焰、余烬、浓烟、沙尘、落叶、光尘、闪电、战旗，全部可复用，火焰还能指定烧在哪张卡上。
@@ -104,11 +106,10 @@ codex CLI → claude CLI → 自定义 CLI(AGENT_BIN) → OpenAI 兼容 HTTP →
 ## 工具脚本
 
 ```bash
-node scripts/render-cards.mjs preview          # 把当前牌组的卡面渲染成 PNG + 拼版图
-npx vite-node scripts/storyboard.mjs out 16 zhenghe      # 分镜图（样例：chibi / zhenghe）
-npx vite-node scripts/storyboard.mjs out 16 chibi 9:16   # 竖屏分镜
-npx vite-node scripts/composite-preview.mjs out chibi 9:16  # 录制合成帧（标题卡/面板/字幕）
-#   ↑ 离线出分镜预览图：步长 16 秒，用郑和样例（不传则赤壁）
+npm run render:cards -- preview                  # 把样例牌组的卡面渲染成 PNG + 拼版图
+npm run render:storyboard -- out 16 zhenghe      # 分镜图（样例：chibi / zhenghe，步长 16 秒）
+npm run render:storyboard -- out 16 chibi 9:16   # 竖屏分镜
+npm run render:composite -- out chibi 9:16       # 录制合成帧（标题卡/面板/字幕）
 ```
 
 改相机 / 布局 / 特效之后，先看分镜图，再开浏览器——一条命令就能判断构图对不对。
@@ -116,10 +117,12 @@ npx vite-node scripts/composite-preview.mjs out chibi 9:16  # 录制合成帧（
 ## 目录
 
 ```
+app/             Next.js App Router：layout / page / api/**/route.ts（原 Express 路由）
+src/cards/       卡面绘制（图为主体 + 边框盖在上面 + ⓘ 入口），浏览器与服务端共用
 src/core/        纯逻辑：数据模型、校验、布局、时间轴编译、剪辑清单
-src/three/       渲染：卡面 Canvas 绘制、卡牌网格、地形、特效、机位
+src/three/       渲染：卡面贴图、卡牌网格、地形、特效、运镜、简介面板
 src/ui/          界面：牌组列表、检查器、时间轴、牌库、AI、导出
-server/          Express：牌库/项目存储、agent 桥、内置样例、服务端卡面渲染
+lib/             服务端：牌库/项目存储、agent 桥、内置样例、PNG 卡面渲染
 scripts/         工具：卡面 PNG 批量渲染、分镜预览图
 docs/            需求文档、技术实现文档
 tests/           核心测试

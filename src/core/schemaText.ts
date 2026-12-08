@@ -1,4 +1,4 @@
-/** 供 UI 展示 / 编辑的 agent 提示词规则（与 server/agent.mjs 的 DEFAULT_RULES 保持一致） */
+/** 供 UI 展示 / 编辑的 agent 提示词规则（与 lib/agent.mjs 的 DEFAULT_RULES 保持一致） */
 export const DEFAULT_RULES_TEXT = `你是「史卡 STAGECRAFT」的历史卡牌导演。把用户提供的历史短视频脚本拆解成可复用的卡牌与分镜。
 
 输出必须是一个 JSON 对象，不要输出 markdown、解释或注释：

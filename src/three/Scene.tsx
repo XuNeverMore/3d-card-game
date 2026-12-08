@@ -7,7 +7,8 @@ import { useStudio } from '../store';
 import { buildTerrain, TERRAIN_COLORS, type BuiltTerrain } from './terrain';
 import { CardMesh } from './CardMesh';
 import { EffectLayer } from './effects';
-import { frameBus } from './bus';
+import { frameBus, focusBus } from './bus';
+import { focusPose, FOCUS_CARD } from './cameraScript';
 import type { PaletteId, TimeOfDay } from '../core/schema';
 
 const PALETTE_LIGHT: Record<PaletteId, { key: string; fill: string; rim: string; ambient: string; fog: string }> = {
@@ -34,6 +35,8 @@ export function SceneContents() {
   const selectedCardId = useStudio((s) => s.selectedCardId);
   const selectCard = useStudio((s) => s.selectCard);
   const [hovered, setHovered] = useState<string | null>(null);
+  // 用户点 ⓘ 触发的讲解卡（与时间轴里的讲解幕互相独立）
+  const [userFocusId, setUserFocusId] = useState<string | null>(null);
   const [terrainKind, setTerrainKind] = useState<string>('plain');
   const [palette, setPalette] = useState<PaletteId>('ink');
   const [tod, setTod] = useState<TimeOfDay>('dusk');
@@ -70,10 +73,55 @@ export function SceneContents() {
 
   /* ---- 相机：线性插值追赶目标位姿 ---- */
   const camTarget = useMemo(() => ({ px: 0, py: 12, pz: 14, tx: 0, ty: 0, tz: 0, fov: 34 }), []);
+  const aspect = useStudio((s) => {
+    const a = s.project?.deck.stage.aspect ?? '16:9';
+    return ({ '16:9': 16 / 9, '9:16': 9 / 16, '4:5': 4 / 5, '1:1': 1 } as Record<string, number>)[a] ?? 16 / 9;
+  });
+  const focusPoseTarget = useMemo(() => focusPose(aspect), [aspect]);
+
+  // 点 ⓘ：订阅 focusBus 的讲解请求（frameBus 是每帧写的，这里只要请求变化时同步一次状态）
+  useEffect(() => focusBus.subscribe(() => setUserFocusId(focusBus.request?.card.id ?? null)), []);
+
+  // 时间轴当前讲解的卡（放映/播放时用；浏览器里只作为 DOM 面板的状态源）
+  const [timelineFocusId, setTimelineFocusId] = useState<string | null>(null);
+  useEffect(() => {
+    let raf = 0;
+    let last = '';
+    const tick = () => {
+      const id = frameBus.state?.focus.cardId ?? '';
+      if (id !== last) {
+        last = id;
+        setTimelineFocusId(id || null);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  // 讲解中的卡牌的展示位姿（时间轴讲解幕与 ⓘ 手动讲解共用）
+  const [focusPoseVars, setFocusPoseVars] = useState<{
+    x: number; y: number; z: number; rx: number; ry: number; s: number; glow: number;
+  }>({ x: FOCUS_CARD.x, y: FOCUS_CARD.y, z: FOCUS_CARD.z, rx: -0.1, ry: 0, s: FOCUS_CARD.s, glow: 1 });
+  useEffect(() => focusBus.subscribe(() => {
+    if (focusBus.active) setFocusPoseVars(focusBus.active.vars);
+  }), []);
+
+  // 换项目时清掉上一份讲解状态
+  useEffect(() => {
+    focusBus.clear();
+    setUserFocusId(null);
+  }, [project?.id]);
   const look = useMemo(() => new THREE.Vector3(), []);
   const orbitRef = useRef<{ enabled: boolean } | null>(null);
 
   useFrame((_, dt) => {
+    // ⓘ 面板的入场/退场进度：由 3D 侧统一驱动（DOM 只读，不自己计时间）
+    const wantProgress = focusBus.request ? 1 : 0;
+    focusBus.progress += (wantProgress - focusBus.progress) * Math.min(1, dt * 6);
+    if (focusBus.progress < 0.004) focusBus.progress = 0;
+    if (focusBus.progress > 0.996) focusBus.progress = 1;
+
     const st = frameBus.state;
     if (!st) return;
     if (st.terrain !== terrainKind) setTerrainKind(st.terrain);
@@ -105,8 +153,28 @@ export function SceneContents() {
     fogRef.current.density += (weatherFog - fogRef.current.density) * Math.min(1, dt * 1.2);
 
     // 相机（自由视角时交给 OrbitControls）
+    // 注意：用户从 ⓘ 进入讲解时，机位用 focusPose（卡在左半边），
+    // 否则跟随时间轴自己的机位编排 —— 两者都是同一条缓动，手感一致。
     if (!freeCamera && !useStudio.getState().freeCamera) {
-      const c = st.camera;
+      const id: string | null = st.focus.cardId ?? focusBus.request?.card.id ?? null;
+      const c = id ? focusPoseTarget : st.camera;
+      // 放映/播放时时间轴的讲解幕也算「讲解中」，DOM 面板据此展开右侧简介
+      const focusKey = id ? `${id}` : '';
+      if (focusBus._activeKey !== focusKey) {
+        focusBus._activeKey = focusKey;
+        const vars = id ? st.cards.find((c) => c.cardId === id) : null;
+        const look = id
+          ? { rx: -0.1, ry: 0, s: FOCUS_CARD.s * (vars?.s && vars.s < 1 ? Math.max(vars.s, 1) : 1) }
+          : { rx: -0.1, ry: 0, s: FOCUS_CARD.s };
+        focusBus.active = id
+          ? {
+              cardId: id,
+              enteredAt: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+              vars: { x: FOCUS_CARD.x, y: FOCUS_CARD.y, z: FOCUS_CARD.z, ...look, glow: 1 },
+            }
+          : null;
+        focusBus._notify();
+      }
       const k = Math.min(1, dt * 3.6);
       camTarget.px += (c.px - camTarget.px) * k;
       camTarget.py += (c.py - camTarget.py) * k;
@@ -170,7 +238,20 @@ export function SceneContents() {
           hovered={hovered === card.id}
           selected={selectedCardId === card.id}
           onHover={setHovered}
-          onSelect={(id) => { selectCard(id); useStudio.getState().jumpToCard(id); }}
+          focusPose={userFocusId === card.id || timelineFocusId === card.id ? focusPoseVars : null}
+          onInfo={(id) => {
+            // ⓘ：不跳时间轴，只用镜头把这张卡推到左半边
+            const target = project?.deck.cards.find((c) => c.id === id);
+            selectCard(id);
+            useStudio.getState().setPlaying(false);
+            if (target) focusBus.requestFocus(target);
+          }}
+          onSelect={(id) => {
+            // 点卡面其它地方：收起简介，回到时间轴驱动的镜头，并跳到这张卡的那一幕
+            focusBus.clear();
+            selectCard(id);
+            useStudio.getState().jumpToCard(id);
+          }}
         />
       ))}
 

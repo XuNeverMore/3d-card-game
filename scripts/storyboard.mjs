@@ -11,8 +11,8 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import * as THREE from 'three';
 import { compileTimeline } from '../src/core/timeline.ts';
 import { parseProject } from '../src/core/validate.ts';
-import { samples } from '../server/samples.mjs';
-import { renderCardPng } from '../server/card-render.mjs';
+import { samples } from '../lib/samples.mjs';
+import { renderCardPng } from '../lib/card-render.mjs';
 
 const outDir = path.resolve(process.argv[2] || 'preview/storyboard');
 const step = Number(process.argv[3] || 3);

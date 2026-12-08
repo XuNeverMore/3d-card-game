@@ -7,3 +7,10 @@ data/
 coverage/
 tests/__screenshots__/
 preview/
+
+# Next.js
+.next/
+out/
+next-env.d.ts
+tsconfig.tsbuildinfo
+AGENTS.md

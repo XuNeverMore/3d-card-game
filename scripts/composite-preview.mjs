@@ -10,8 +10,8 @@ import path from 'node:path';
 import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas';
 import { compileTimeline } from '../src/core/timeline.ts';
 import { parseProject } from '../src/core/validate.ts';
-import { samples } from '../server/samples.mjs';
-import { renderCardPng } from '../server/card-render.mjs';
+import { samples } from '../lib/samples.mjs';
+import { renderCardPng } from '../lib/card-render.mjs';
 import { FrameCompositor } from '../src/ui/compositor.ts';
 
 const outDir = path.resolve(process.argv[2] || 'preview/composite');
@@ -20,7 +20,7 @@ const aspectArg = process.argv[4] || '16:9';
 fs.mkdirSync(outDir, { recursive: true });
 
 // 注册中文字体（与服务端渲染卡面共用同一份注册逻辑）
-const { registerFonts } = await import('../server/fonts.mjs');
+const { registerFonts } = await import('../lib/fonts.mjs');
 registerFonts();
 
 const proj = parseProject(structuredClone(samples.find((s) => s.id === sampleId)?.project ?? samples[0].project)).project;
