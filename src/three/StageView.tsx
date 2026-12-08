@@ -6,6 +6,7 @@ import { onTick, transport } from '../player';
 import { SceneContents } from './Scene';
 import { frameBus } from './bus';
 import { type FrameState } from '../core/timeline';
+import { ASPECT_META } from '../core/schema';
 
 /**
  * 舞台视口：
@@ -56,9 +57,17 @@ export function StageView() {
 
   const showSubs = ui.captions;
   const isPresent = mode === 'present' || recording;
+  // 画幅：舞台框按项目设定裁切，录制抓的正是这个框，所以成片比例就是选的比例
+  const aspectId = project?.deck.stage.aspect ?? '16:9';
+  const ratio = ASPECT_META[aspectId]?.ratio ?? 16 / 9;
 
   return (
     <div className="stage-area">
+      <div
+        className="stage-frame"
+        data-aspect={aspectId}
+        style={{ ['--ar' as string]: String(ratio) }}
+      >
       <div className="canvas-wrap">
         {timeline && <StageCanvas />}
       </div>
@@ -99,7 +108,7 @@ export function StageView() {
 
       {/* 讲解面板：放大卡牌旁的文字（放映/录制时同样要出现，这是成片的核心信息） */}
       {focusCard && frame && frame.focus.panel > 0.01 && (
-        <FocusPanel card={focusCard} progress={frame.focus.panel} readonly={isPresent} />
+        <FocusPanel card={focusCard} progress={frame.focus.panel} readonly={isPresent} portrait={ratio < 1} />
       )}
 
       {isPresent && <PresentHud frame={frame} />}
@@ -108,22 +117,23 @@ export function StageView() {
           <span className="rec-dot" /> REC
         </div>
       )}
+      </div>
     </div>
   );
 }
 
-function FocusPanel({ card, progress, readonly }: { card: import('../core/schema').Card; progress: number; readonly?: boolean }) {
+function FocusPanel({ card, progress, readonly, portrait }: { card: import('../core/schema').Card; progress: number; readonly?: boolean; portrait?: boolean }) {
   const [expanded, setExpanded] = useState(false);
+  // 竖屏时文字必须落到卡牌下方，否则会盖住刚放大的那张卡
+  const placement = portrait
+    ? { left: '8%', right: '8%', bottom: '5%', top: 'auto', maxWidth: 'none', transform: `translateY(${(1 - progress) * 18}px)` }
+    : { left: 'auto', right: '6%', top: '50%', bottom: 'auto', maxWidth: 380, transform: `translate(0, -50%) translateY(${(1 - progress) * 24}px)` };
   return (
     <div
       className="detail-panel"
       style={{
-        right: '6%',
-        top: '50%',
-        transform: `translate(0, -50%) translateY(${(1 - progress) * 24}px)`,
+        ...placement,
         opacity: progress,
-        maxWidth: 380,
-        left: 'auto',
         pointerEvents: progress > 0.9 ? 'auto' : 'none',
       }}
     >

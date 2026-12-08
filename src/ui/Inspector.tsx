@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { useStudio } from '../store';
 import {
+  ASPECTS, ASPECT_META,
   CAMERA_META, CAMERA_PRESETS, LAYOUT_META, LAYOUTS, PALETTE_META, PALETTES,
   TERRAIN_META, TERRAINS, TIME_META, TIMES, WEATHER_META, WEATHERS,
   type Card, type CardKind, type Stage,
@@ -320,6 +321,41 @@ function StageEditor() {
               <span style={{ width: 8, height: 8, borderRadius: 2, background: PALETTE_META[p].accent, display: 'inline-block' }} />
               {PALETTE_META[p].label}
             </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="section">
+        <div className="section-title">画幅与观感</div>
+        <div className="field">
+          <div className="field-label">画幅比例 <span style={{ color: 'var(--text-faint)' }}>（录制与导出按此构图）</span></div>
+          <div className="chip-grid">
+            {ASPECTS.map((a) => (
+              <button
+                key={a}
+                className={`chip ${(stage.aspect ?? '16:9') === a ? 'on' : ''}`}
+                onClick={() => set({ aspect: a } as Partial<Stage>)}
+              >
+                {ASPECT_META[a].label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="field-label" style={{ marginTop: 10 }}>画面开关</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 6 }}>
+          {([
+            ['showLabels', '卡牌名字浮标'],
+            ['vignette', '暗角（把注意力压到中心）'],
+          ] as const).map(([k, label]) => (
+            <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-dim)', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={Boolean(stage[k])}
+                onChange={(e) => set({ [k]: e.target.checked } as Partial<Stage>)}
+                style={{ width: 13, height: 13, accentColor: '#c9a86a' }}
+              />
+              {label}
+            </label>
           ))}
         </div>
       </div>

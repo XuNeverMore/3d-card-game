@@ -17,6 +17,7 @@ import { renderCardPng } from '../server/card-render.mjs';
 const outDir = path.resolve(process.argv[2] || 'preview/storyboard');
 const step = Number(process.argv[3] || 3);
 const sampleId = process.argv[4] || 'chibi';
+const aspectArg = process.argv[5]; // 可选：覆盖画幅，例如 9:16
 fs.mkdirSync(outDir, { recursive: true });
 
 const sample = samples.find((x) => x.id === sampleId) ?? samples[0];
@@ -26,10 +27,15 @@ if (!parsed.ok) {
   process.exit(1);
 }
 const project = parsed.project;
+if (aspectArg) project.deck.stage.aspect = aspectArg;
 const timeline = compileTimeline(project);
 
-const FW = 480;
-const FH = 270;
+// 帧尺寸跟随项目画幅（竖屏样例出竖屏分镜）
+const RATIO = project.deck.stage.aspect === '9:16' ? 9 / 16
+  : project.deck.stage.aspect === '4:5' ? 4 / 5
+    : project.deck.stage.aspect === '1:1' ? 1 : 16 / 9;
+const FW = RATIO < 1 ? Math.round(300 * RATIO) : 480;
+const FH = RATIO < 1 ? 300 : 270;
 const camera = new THREE.PerspectiveCamera(34, FW / FH, 0.1, 400);
 const W = 1.56;
 const H = 2.2;
@@ -99,7 +105,7 @@ for (let fi = 0; fi < frames.length; fi++) {
   const t = frames[fi];
   const st = timeline.stateAt(t);
   camera.fov = st.camera.fov;
-  camera.aspect = FW / FH;
+  camera.aspect = st.aspect ?? FW / FH;
   camera.position.set(st.camera.px, st.camera.py, st.camera.pz);
   camera.lookAt(st.camera.tx, st.camera.ty, st.camera.tz);
   camera.updateProjectionMatrix();

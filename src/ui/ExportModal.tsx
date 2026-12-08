@@ -14,6 +14,7 @@ export function ExportModal({ onClose }: Props) {
   const ui = useStudio((s) => s.ui);
   const setUi = useStudio((s) => s.setUi);
   const [tab, setTab] = useState<Tab>('video');
+  const aspect = useStudio((s) => s.project?.deck.stage.aspect ?? '16:9');
   const [fps, setFps] = useState(30);
   const [bitrate, setBitrate] = useState(14);
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -174,7 +175,7 @@ export function ExportModal({ onClose }: Props) {
                   )}
                   <div className="hint" style={{ marginTop: 8 }}>
                     录制会全屏播放一次并实时捕获画布，时长约 {Math.round(useStudio.getState().timeline?.duration ?? 0)} 秒。
-                    为保证画质，录制期间请勿切换标签页。生成的是 WebM，可直接上传视频号 / 抖音。
+                    为保证画质，录制期间请勿切换标签页。生成 WebM / MP4（浏览器支持 H.264 时优先 MP4），可直接上传。
                   </div>
                 </div>
 
@@ -182,7 +183,7 @@ export function ExportModal({ onClose }: Props) {
                   <div className="section-title">录制前检查</div>
                   <ul style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 2, paddingLeft: 18, margin: 0 }}>
                     <li>浏览器标签页保持在前台（后台会降帧）</li>
-                    <li>窗口比例即视频比例；推荐 16:9 全屏</li>
+                    <li>画幅按项目设定（当前 {aspect}），舞台框就是成片构图</li>
                     <li>字幕与标题卡会被一起录进画面</li>
                     <li>录制结束后自动下载文件</li>
                   </ul>
@@ -192,11 +193,7 @@ export function ExportModal({ onClose }: Props) {
                   </div>
                 </div>
               </div>
-              {countdown !== null && (
-                <div style={{ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', zIndex: 500, background: 'rgba(0,0,0,.7)' }}>
-                  <div style={{ fontFamily: 'var(--font-serif)', fontSize: 120, color: 'var(--gold-bright)' }}>{countdown}</div>
-                </div>
-              )}
+
             </>
           )}
 

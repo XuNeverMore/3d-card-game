@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseProject, extractJson, normalizeId, clampDuration } from '../src/core/validate';
 import { compileTimeline } from '../src/core/timeline';
+import { focusPose } from '../src/three/cameraScript';
 import { computeSlots } from '../src/core/layout';
 import { buildEditList } from '../src/core/editlist';
 import { sampleCamera, buildCameraKeys } from '../src/three/cameraScript';
@@ -254,5 +255,55 @@ describe('离线拆解器（无 agent 时的保底路径）', () => {
     }
     const res = parseProject({ schemaVersion: 1, id: 'p-local', title: 't', deck: out.deck, script: out.script });
     expect(res.ok).toBe(true);
+  });
+});
+
+describe('画幅（16:9 / 9:16 / 4:5 / 1:1）', () => {
+  const base = () => parseProject(fixture()).project!;
+
+  it('每种画幅下面板与卡牌都不互相顶到（讲解位竖直方向分离）', async () => {
+    const land = focusPose(16 / 9);
+    const port = focusPose(9 / 16);
+    // 横屏：视线高于卡片，卡片在画面上方 → 面板可以放在右侧
+    expect(land.ty).toBeLessThan(land.py);
+    // 竖屏：目标点下移，卡片落在画面上半部，下半部留给文字
+    expect(port.ty).toBeLessThan(port.py - 0.5);
+    expect(port.pz).toBeGreaterThan(land.pz);
+  });
+
+  it('竖屏讲解位：卡牌在画面上半部、且比横屏更大', () => {
+    const landscape = focusPose(16 / 9);
+    const portrait = focusPose(9 / 16);
+    expect(portrait.pz).toBeGreaterThan(landscape.pz); // 竖屏要退得更远
+    expect(portrait.ty).toBeLessThan(portrait.py); // 视线朝下，卡片落在上方
+  });
+
+  it('四种画幅都能编译出有限、稳定的机位', () => {
+    for (const aspect of ['16:9', '9:16', '4:5', '1:1'] as const) {
+      const project = base();
+      project.deck.stage.aspect = aspect;
+      const tl = compileTimeline(project);
+      for (let k = 0; k <= 12; k++) {
+        const st = tl.stateAt((tl.duration * k) / 12);
+        expect(st.aspect).toBeGreaterThan(0);
+        for (const v of [st.camera.px, st.camera.py, st.camera.pz, st.camera.tx, st.camera.ty, st.camera.tz]) {
+          expect(Number.isFinite(v)).toBe(true);
+        }
+        expect(st.camera.pz).toBeGreaterThan(1);
+      }
+    }
+  });
+
+  it('竖屏排布更紧凑（避免镜头被推到大老远）', async () => {
+    const { samples } = await import('../server/samples.mjs');
+    const spread = (aspect: string) => {
+      const proj = parseProject(structuredClone(samples[0].project)).project!;
+      proj.deck.stage.aspect = aspect as never;
+      const tl = compileTimeline(proj);
+      const st = tl.stateAt(tl.duration - 6);
+      const xs = st.cards.filter((c) => c.o > 0.5).map((c) => c.x);
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    expect(spread('9:16')).toBeLessThan(spread('16:9'));
   });
 });

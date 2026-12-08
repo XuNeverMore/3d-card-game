@@ -132,7 +132,19 @@ export interface Stage {
   cardScale?: number;
   showLabels?: boolean;
   vignette?: number;
+  /** 画幅比例：录制与导出的构图基准 */
+  aspect?: AspectId;
 }
+
+export const ASPECTS = ['16:9', '9:16', '4:5', '1:1'] as const;
+export type AspectId = (typeof ASPECTS)[number];
+
+export const ASPECT_META: Record<AspectId, { label: string; ratio: number; hint: string }> = {
+  '16:9': { label: '横屏 16:9', ratio: 16 / 9, hint: 'B 站 / 视频号 / YouTube' },
+  '9:16': { label: '竖屏 9:16', ratio: 9 / 16, hint: '抖音 / 快手 / Reels' },
+  '4:5': { label: '方图 4:5', ratio: 4 / 5, hint: '小红书 / Instagram' },
+  '1:1': { label: '正方 1:1', ratio: 1, hint: '信息流封面' },
+};
 
 /* ---------------------------------- 主题 ---------------------------------- */
 
@@ -259,6 +271,7 @@ export const DEFAULT_STAGE: Stage = {
   cardScale: 1,
   showLabels: true,
   vignette: 0.55,
+  aspect: '16:9',
 };
 
 export const BEAT_META: Record<BeatType, { label: string; color: string }> = {

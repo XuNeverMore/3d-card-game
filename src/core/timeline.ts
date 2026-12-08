@@ -12,7 +12,9 @@ import {
   type PaletteId, type Project, type TerrainId, type TimeOfDay, type WeatherId,
 } from './schema';
 import { computeSlots, CARD_W } from './layout';
-import { buildCameraKeys, sampleCamera, parkingSpot, stackSpot, FOCUS_POSE, FOCUS_CARD, type CamPose } from '../three/cameraScript';
+import { buildCameraKeys, sampleCamera, parkingSpot, stackSpot, focusPose, FOCUS_CARD, type CamPose } from '../three/cameraScript';
+import { ASPECT_META } from './schema';
+import type { AspectId } from './schema';
 
 export type EaseName = 'linear' | 'smooth' | 'out' | 'in' | 'back' | 'hold';
 
@@ -76,6 +78,8 @@ export interface FrameState {
   effects: ActiveEffect[];
   /** 转场黑场遮罩 0..1 */
   fade: number;
+  /** 画幅比例（16/9、9/16…），叠层排版与录制共用 */
+  aspect: number;
   chapter?: { label: string; alpha: number };
 }
 
@@ -182,7 +186,11 @@ export function compileTimeline(project: Project): CompiledTimeline {
   const script = project.script;
   const deck = project.deck;
   const stage = { ...DEFAULT_STAGE, ...deck.stage };
-  const spacing = stage.spacing ?? 1;
+  // 竖屏：弧阵在横向很宽，直接沿用横屏间距会把镜头推到 60 米外、卡牌小成米粒。
+  // 这里按画幅收紧排布（只在非横屏生效），让"排得开"和"看得清"兼得。
+  const aspectRatio = ASPECT_META[(stage.aspect ?? '16:9') as AspectId].ratio;
+  const narrow = aspectRatio < 1.2;
+  const spacing = (stage.spacing ?? 1) * (narrow ? 0.62 : 1);
   const cardScale = stage.cardScale ?? 1;
   const byId = new Map(deck.cards.map((c) => [c.id, c]));
 
@@ -206,6 +214,7 @@ export function compileTimeline(project: Project): CompiledTimeline {
     layout: stage.layout,
     spacing,
     baseCamera: stage.camera,
+    aspect: aspectRatio,
     countAt: (i) => beats.slice(0, i + 1).filter((b) => b.beat.type === 'card').length,
   });
 
@@ -578,6 +587,7 @@ export function compileTimeline(project: Project): CompiledTimeline {
       title,
       effects,
       fade,
+      aspect: ASPECT_META[(stage.aspect ?? '16:9') as AspectId].ratio,
       chapter: undefined,
     };
   }

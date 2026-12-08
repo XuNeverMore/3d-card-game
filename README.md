@@ -46,7 +46,8 @@ Project = Deck（资产，可复用） + Script（编排，一次性）
 
 - **卡牌**：人物 / 事件 / 地点 / 势力 / 器物 / 概念。卡面有名字、官职、年代印章、一句话、详细简介节选、最多 3 条数值。
 - **讲解位**：说话人讲到某个人物时，卡牌飞到镜头前立起，右侧浮出完整简介 —— 这是本产品最核心的交互。
-- **舞台**：5 种排布 × 6 种机位 × 6 种地形 × 7 种天气 × 4 个时段 × 6 套配色。
+- **舞台**：5 种排布 × 6 种机位 × 6 种地形 × 7 种天气 × 4 个时段 × 6 套配色 × 4 种画幅。
+- **画幅**：16:9（B站/视频号）、9:16（抖音/快手）、4:5（小红书）、1:1。切画幅时机位、间距、面板位置全部自动重排。
 - **特效库**：下雨、暴风雨、雾、雪、战场火焰、余烬、浓烟、沙尘、落叶、光尘、闪电、战旗，全部可复用，火焰还能指定烧在哪张卡上。
 
 ## 确定性：为什么画面可以"跳着看"
@@ -64,6 +65,10 @@ FrameState = stateAt(project, t)
 - 单元测试可以直接断言"第 7.3 秒的画面"。
 
 ![分镜](docs/screenshots/storyboard.png)
+
+竖屏（9:16）同样的内容，机位与面板自动重排：
+
+![竖屏分镜](docs/screenshots/storyboard-portrait.png)
 
 ## 接入 Agent
 
@@ -91,7 +96,8 @@ codex CLI → claude CLI → 自定义 CLI(AGENT_BIN) → OpenAI 兼容 HTTP →
 
 ```bash
 node scripts/render-cards.mjs preview          # 把当前牌组的卡面渲染成 PNG + 拼版图
-npx vite-node scripts/storyboard.mjs out 16 zhenghe
+npx vite-node scripts/storyboard.mjs out 16 zhenghe      # 分镜图（样例：chibi / zhenghe）
+npx vite-node scripts/storyboard.mjs out 16 chibi 9:16   # 竖屏分镜
 #   ↑ 离线出分镜预览图：步长 16 秒，用郑和样例（不传则赤壁）
 ```
 
