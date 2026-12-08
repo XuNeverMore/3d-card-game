@@ -11,7 +11,8 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   serverExternalPackages: ['@napi-rs/canvas'],
   allowedDevOrigins: ['*.e2b.app', 'localhost', '127.0.0.1'],
-  // 不要每次 dev 启动都往仓库里塞升级提示文件（AGENTS.md）
+  // 不要每次 dev 启动都往仓库里塞 AGENTS.md（升级提示 / 规则文件）
+  agentRules: false,
   experimental: { agentUpgrade: false },
 };
 
