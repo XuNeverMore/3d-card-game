@@ -247,6 +247,8 @@ const StageCanvas = memo(function StageCanvas() {
       dpr={[1, 1.8]}
       gl={{ antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' }}
       camera={{ position: [0, 11, 13], fov: 34, near: 0.1, far: 200 }}
+      // 点空白处 = 退出讲解（回到时间轴镜头）
+      onPointerMissed={() => focusBus.clear()}
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping;
         gl.toneMappingExposure = 1.05;

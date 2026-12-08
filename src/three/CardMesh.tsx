@@ -30,12 +30,13 @@ interface CardMeshProps {
 function isInfoHit(e: ThreeEvent<PointerEvent | MouseEvent>): boolean {
   const uv = e.uv;
   if (!uv) return false;
-  // three 的 uv 原点在纹理左下角，而画布坐标原点在左上角，所以 v 要翻过来
+  // three 的 uv 原点在纹理左下角，而画布坐标原点在左上角，所以 v 要翻过来。
+  // uv 是「按贴图宽高归一化」的，纵轴要乘宽高比才是真正的圆形热区。
   const u = uv.x;
   const vTop = 1 - uv.y;
-  const r = INFO_ICON_UV.r * 1.55;
   const du = u - INFO_ICON_UV.u;
-  const dv = vTop - INFO_ICON_UV.vTop;
+  const dv = (vTop - INFO_ICON_UV.vTop) * (TEX_H / TEX_W);
+  const r = INFO_ICON_UV.r * 1.45;
   return Math.sqrt(du * du + dv * dv) <= r;
 }
 

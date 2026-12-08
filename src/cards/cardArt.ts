@@ -357,18 +357,18 @@ export function drawCard(
 
   if (opts.showInfoIcon !== false) {
     // 默认带一点柔光：ⓘ 是简介的唯一入口，缩略图和远景里也得一眼看见
-    const infoGlow = Math.max(0, Math.min(1, opts.infoGlow ?? 0.3));
+    const infoGlow = Math.max(0, Math.min(1, opts.infoGlow ?? 0.22));
     const ir = W * 0.062;
     const ix = W * 0.86;
     const iy = H * 0.845 + H * 0.0575;
 
     // 外发光
     if (infoGlow > 0.01) {
-      const glow = ctx.createRadialGradient(ix, iy, ir * 0.6, ix, iy, ir * 3.4);
-      glow.addColorStop(0, `rgba(240,206,140,${0.5 * infoGlow})`);
+      const glow = ctx.createRadialGradient(ix, iy, ir * 0.85, ix, iy, ir * 2.1);
+      glow.addColorStop(0, `rgba(240,206,140,${0.42 * infoGlow})`);
       glow.addColorStop(1, 'rgba(240,206,140,0)');
       ctx.fillStyle = glow;
-      ctx.fillRect(ix - ir * 3.4, iy - ir * 3.4, ir * 6.8, ir * 6.8);
+      ctx.fillRect(ix - ir * 2.1, iy - ir * 2.1, ir * 4.2, ir * 4.2);
     }
 
     const disc = ctx.createRadialGradient(ix - ir * 0.3, iy - ir * 0.35, ir * 0.15, ix, iy, ir);

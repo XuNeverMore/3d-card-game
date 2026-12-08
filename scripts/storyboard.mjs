@@ -13,6 +13,12 @@ import { compileTimeline } from '../src/core/timeline.ts';
 import { parseProject } from '../src/core/validate.ts';
 import { samples } from '../lib/samples.mjs';
 import { renderCardPng } from '../lib/card-render.mjs';
+import { registerFonts } from '../lib/fonts.mjs';
+
+// 中文必须先注册字体，否则分镜图上的标题/字幕全是豆腐块
+const FONTS = registerFonts();
+const SERIF = `"${FONTS.serif}", serif`;
+const SANS = `"${FONTS.sans}", sans-serif`;
 
 const outDir = path.resolve(process.argv[2] || 'preview/storyboard');
 const step = Number(process.argv[3] || 3);
@@ -172,7 +178,7 @@ for (let fi = 0; fi < frames.length; fi++) {
     ctx.fillRect(FW * 0.6, FH * 0.26, 2, FH * 0.46);
     const card = project.deck.cards.find((c) => c.id === st.focus.cardId);
     ctx.fillStyle = 'rgba(242,231,210,.95)';
-    ctx.font = '600 14px sans-serif';
+    ctx.font = `600 14px ${SERIF}`;
     ctx.fillText(card?.name ?? '', FW * 0.63, FH * 0.31);
     ctx.fillStyle = 'rgba(200,190,170,.55)';
     for (let l = 0; l < 9; l++) {
@@ -185,7 +191,7 @@ for (let fi = 0; fi < frames.length; fi++) {
     ctx.save();
     ctx.globalAlpha = st.caption.alpha;
     ctx.fillStyle = 'rgba(245,236,219,.95)';
-    ctx.font = '13px sans-serif';
+    ctx.font = `13px ${SANS}`;
     ctx.textAlign = 'center';
     ctx.fillText(st.caption.text.slice(0, 26), FW / 2, FH * 0.9);
     ctx.restore();
@@ -197,14 +203,14 @@ for (let fi = 0; fi < frames.length; fi++) {
     ctx.fillStyle = 'rgba(5,4,3,.72)';
     ctx.fillRect(0, 0, FW, FH);
     ctx.fillStyle = '#f2e7d2';
-    ctx.font = '700 38px serif';
+    ctx.font = `700 38px ${SERIF}`;
     ctx.textAlign = 'center';
     ctx.fillText(st.title.title, FW / 2, FH * 0.47);
-    ctx.font = '12px sans-serif';
+    ctx.font = `12px ${SANS}`;
     ctx.fillStyle = '#c9a86a';
     ctx.fillText(st.title.subtitle ?? '', FW / 2, FH * 0.57);
     if (st.title.lines?.length) {
-      ctx.font = '11px sans-serif';
+      ctx.font = `11px ${SANS}`;
       ctx.fillStyle = 'rgba(230,220,200,.7)';
       st.title.lines.forEach((l, i) => ctx.fillText(l, FW / 2, FH * 0.66 + i * 15));
     }
