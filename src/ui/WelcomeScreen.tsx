@@ -42,6 +42,11 @@ export function WelcomeScreen() {
             把历史脚本拆成一张张卡牌，在俯瞰的 3D 沙盘上排布、放大讲解、下雨点火的，
             最后录成一条可以直接发布的短片。
           </p>
+          <div style={{ marginTop: 18, display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap', fontSize: 11.5, color: 'var(--text-faint)' }}>
+            {['脚本 → 卡牌 → 分镜', '点头牌放大看长简介', '12 种可复用特效', '横屏 / 竖屏一键切', '录完直接发'].map((x) => (
+              <span key={x} className="badge">{x}</span>
+            ))}
+          </div>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 44 }}>

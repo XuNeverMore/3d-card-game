@@ -307,3 +307,39 @@ describe('画幅（16:9 / 9:16 / 4:5 / 1:1）', () => {
     expect(spread('9:16')).toBeLessThan(spread('16:9'));
   });
 });
+
+describe('录制合成器（字幕 / 标题卡要真的进画面）', () => {
+  it('合成画布的像素包含文字（不是纯 3D 画面）', async () => {
+    const { createCanvas } = await import('@napi-rs/canvas');
+    const { FrameCompositor } = await import('../src/ui/compositor');
+    // Node 里给 compositor 一个最小的 document 替身
+    const doc = globalThis as unknown as { document?: unknown };
+    const prev = doc.document;
+    doc.document = { createElement: () => createCanvas(2, 2) };
+    try {
+      const src = createCanvas(640, 360);
+      const g = src.getContext('2d');
+      g.fillStyle = '#101010';
+      g.fillRect(0, 0, 640, 360);
+
+      const comp = new FrameCompositor(src as unknown as HTMLCanvasElement, {
+        captions: true, aspect: 16 / 9, letterbox: false,
+      });
+      const project = parseProject(fixture()).project!;
+      const tl = compileTimeline(project);
+      const st = tl.stateAt(6.5); // 讲解幕，面板应该是亮的
+      const card = project.deck.cards.find((c) => c.id === 'a') ?? null;
+      comp.draw(st, card);
+
+      const out = comp.canvas as unknown as ReturnType<typeof createCanvas>;
+      const data = out.getContext('2d').getImageData(0, 0, out.width, out.height).data;
+      let bright = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 150 && data[i + 1] > 140) bright++;
+      }
+      expect(bright).toBeGreaterThan(100); // 有文字像素，而不是一片黑
+    } finally {
+      doc.document = prev;
+    }
+  });
+});

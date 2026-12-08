@@ -126,7 +126,7 @@ function FocusPanel({ card, progress, readonly, portrait }: { card: import('../c
   const [expanded, setExpanded] = useState(false);
   // 竖屏时文字必须落到卡牌下方，否则会盖住刚放大的那张卡
   const placement = portrait
-    ? { left: '8%', right: '8%', bottom: '5%', top: 'auto', maxWidth: 'none', transform: `translateY(${(1 - progress) * 18}px)` }
+    ? { left: '8%', right: '8%', bottom: '15%', top: 'auto', maxWidth: 'none', transform: `translateY(${(1 - progress) * 18}px)` }
     : { left: 'auto', right: '6%', top: '50%', bottom: 'auto', maxWidth: 380, transform: `translate(0, -50%) translateY(${(1 - progress) * 24}px)` };
   return (
     <div

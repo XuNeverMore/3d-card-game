@@ -2,8 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStudio } from '../store';
 import { play, pause, seek, transport } from '../player';
 import { toast } from './toast';
+import { ASPECT_META } from '../core/schema';
 import { downloadBlob } from './LibraryModal';
 import { buildEditList } from '../core/editlist';
+import { FrameCompositor } from './compositor';
+import { transport as clock } from '../player';
 
 interface Props { onClose: () => void }
 
@@ -22,6 +25,7 @@ export function ExportModal({ onClose }: Props) {
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const restore = useRef<{ ui: typeof ui; mode: 'compose' | 'present' } | null>(null);
+  const rafRef = useRef<number>(0);
 
   const startRecording = useCallback(async () => {
     const canvas = document.querySelector('.canvas-wrap canvas') as HTMLCanvasElement | null;
@@ -47,7 +51,26 @@ export function ExportModal({ onClose }: Props) {
     s.setRecording(true);
     seek(0);
 
-    const stream = canvas.captureStream(fps);
+    // 3D 画布只包含场景；字幕 / 标题卡 / 讲解面板是 DOM 叠层，抓不到。
+    // 所以先合成到一张 2D 画布再抓流（预览与成片一致）。
+    const aspectId = useStudio.getState().project?.deck.stage.aspect ?? '16:9';
+    const stageAspect = ASPECT_META[aspectId].ratio;
+    const compositor = new FrameCompositor(canvas, {
+      captions: useStudio.getState().ui.captions,
+      aspect: stageAspect,
+      letterbox: useStudio.getState().ui.letterbox,
+    });
+    const paint = () => {
+      const studio = useStudio.getState();
+      const st = studio.timeline?.stateAt(clock.time) ?? null;
+      const cardId = st?.focus.cardId ?? null;
+      const card = cardId ? studio.project?.deck.cards.find((c) => c.id === cardId) ?? null : null;
+      compositor.draw(st, card);
+      rafRef.current = requestAnimationFrame(paint);
+    };
+    rafRef.current = requestAnimationFrame(paint);
+
+    const stream = compositor.canvas.captureStream(fps);
     const mime = ['video/mp4;codecs=avc1.42E01E', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4']
       .find((m) => MediaRecorder.isTypeSupported(m)) ?? 'video/webm';
     const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate * 1_000_000 });
@@ -59,6 +82,7 @@ export function ExportModal({ onClose }: Props) {
       downloadBlob(blob, `${project?.deck.title || 'stagecraft'}-${Date.now()}.${ext}`);
       useStudio.getState().setRecording(false);
       setRecording(false);
+      cancelAnimationFrame(rafRef.current);
       if (restore.current) {
         setUi(restore.current.ui);
         useStudio.getState().setMode(restore.current.mode);
@@ -83,6 +107,7 @@ export function ExportModal({ onClose }: Props) {
   }, [bitrate, fps, project?.deck.title, setUi]);
 
   const stopRecording = () => {
+    cancelAnimationFrame(rafRef.current);
     recorder.current?.stop();
     useStudio.getState().setRecording(false);
     setRecording(false);

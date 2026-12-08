@@ -92,12 +92,22 @@ codex CLI → claude CLI → 自定义 CLI(AGENT_BIN) → OpenAI 兼容 HTTP →
 | 剪辑清单 | 文本 / JSON / CSV / SRT | 交给剪辑师，或按时间码逐帧渲染 |
 | 项目 JSON | 全量数据 | 备份、进 Git、给 agent 复用 |
 
+## 录出来到底是什么样
+
+`canvas.captureStream()` 只能抓 3D 画布，字幕和标题卡录不进去——所以录制时会把
+3D 画面与文字**重新合成到一张画布**再抓流，保证"预览看到的 = 成片"。
+
+![录制帧](docs/screenshots/recording-frames.png)
+
+<sub>（图为离线合成验证：片头标题卡 / 讲解面板 / 字幕，三条信息都在画面里）</sub>
+
 ## 工具脚本
 
 ```bash
 node scripts/render-cards.mjs preview          # 把当前牌组的卡面渲染成 PNG + 拼版图
 npx vite-node scripts/storyboard.mjs out 16 zhenghe      # 分镜图（样例：chibi / zhenghe）
 npx vite-node scripts/storyboard.mjs out 16 chibi 9:16   # 竖屏分镜
+npx vite-node scripts/composite-preview.mjs out chibi 9:16  # 录制合成帧（标题卡/面板/字幕）
 #   ↑ 离线出分镜预览图：步长 16 秒，用郑和样例（不传则赤壁）
 ```
 
