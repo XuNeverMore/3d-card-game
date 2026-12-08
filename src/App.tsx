@@ -14,6 +14,7 @@ import { WelcomeScreen } from './ui/WelcomeScreen';
 import { useToast } from './ui/toast';
 import { bindSaveShortcut } from './ui/saveShortcut';
 import { parseProject } from './core/validate';
+import { focusBus } from './three/bus';
 
 export function App() {
   const project = useStudio((s) => s.project);
@@ -102,7 +103,15 @@ export function App() {
           else document.documentElement.requestFullscreen?.();
           break;
         case 'Escape':
-          if (shortcutsOpen) setPanel('shortcutsOpen', false);
+          if (shortcutsOpen) {
+            setPanel('shortcutsOpen', false);
+            break;
+          }
+          // 逐个关掉最上面的一层：先收简介，再退全屏
+          if (focusBus.request) {
+            focusBus.clear();
+            break;
+          }
           break;
         case '?':
           setPanel('shortcutsOpen', true);
@@ -132,6 +141,11 @@ export function App() {
 
   // 保存快捷键：放映/全屏时 TopBar 不在，由 App 统一兜住
   useEffect(() => bindSaveShortcut(), []);
+
+  // 讲解（ⓘ）打开时暂停播放：用户要看的是这一张卡的简介，不该让时间轴把镜头抢走
+  useEffect(() => focusBus.subscribe(() => {
+    if (focusBus.request && useStudio.getState().playing) useStudio.getState().setPlaying(false);
+  }), []);
 
   const closeAll = useCallback(() => {
     setPanel('libraryOpen', false);
