@@ -7,8 +7,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { renderCardPng } from '../server/card-render.mjs';
-import { samples } from '../server/samples.mjs';
+import { renderCardPng } from '../lib/card-render.mjs';
+import { samples } from '../lib/samples.mjs';
 
 const outDir = path.resolve(process.argv[2] || 'preview');
 const onlyId = process.argv[3];
@@ -20,9 +20,11 @@ const cards = onlyId ? deck.cards.filter((c) => c.id === onlyId) : deck.cards;
 for (const card of cards) {
   const png = await renderCardPng(card, { palette: deck.stage?.palette ?? 'ink' });
   fs.writeFileSync(path.join(outDir, `${card.id}.png`), png);
-  const half = createCanvas(512, 720);
+  const halfW = 512;
+  const halfH = Math.round(halfW * (4.2 / 3));
+  const half = createCanvas(halfW, halfH);
   const img = await loadImage(png);
-  half.getContext('2d').drawImage(img, 0, 0, 512, 720);
+  half.getContext('2d').drawImage(img, 0, 0, halfW, halfH);
   fs.writeFileSync(path.join(outDir, `thumb-${card.id}.png`), half.toBuffer('image/png'));
   console.log('✓', card.name, `${(png.length / 1024).toFixed(0)}KB`);
 }
@@ -31,7 +33,7 @@ for (const card of cards) {
 if (!onlyId) {
   const cols = 4;
   const tw = 300;
-  const th = 422;
+  const th = Math.round(300 * (4.2 / 3)); // 卡面比例 3:4.2
   const rows = Math.ceil(cards.length / cols);
   const sheet = createCanvas(cols * tw, rows * th);
   const ctx = sheet.getContext('2d');

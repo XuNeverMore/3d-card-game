@@ -1,3 +1,6 @@
+/* --------------------------------------------------------------------------
+ * 全局样式（Next App Router：由 app/layout.tsx 引入本文件）
+ * -------------------------------------------------------------------------- */
 @import '@fontsource/noto-serif-sc/400.css';
 @import '@fontsource/noto-serif-sc/600.css';
 @import '@fontsource/noto-serif-sc/700.css';
@@ -27,6 +30,10 @@
 }
 
 * { box-sizing: border-box; }
+
+html, body, #root, body > main {
+  min-height: 100%;
+}
 
 html, body, #root {
   height: 100%;
@@ -410,6 +417,116 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
   max-width: 340px;
 }
 
+
+/* ------------------------ 卡牌详情面板（ⓘ 之后从右侧滑入） ------------------------ */
+
+.info-hint {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  z-index: 6; display: flex; align-items: center; gap: 8px;
+  padding: 7px 14px; border-radius: 20px;
+  background: rgba(12,10,8,.78); border: 1px solid rgba(201,168,106,.24);
+  backdrop-filter: blur(10px); color: var(--text-dim); font-size: 11.5px; letter-spacing: 1px;
+  animation: hint-in .5s ease both .6s; pointer-events: none;
+}
+.info-hint .glyph { color: var(--gold-bright); font-size: 13px; }
+@keyframes hint-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translateX(-50%); } }
+
+.info-panel-scrim {
+  position: absolute; inset: 0; z-index: 6;
+  background: radial-gradient(120% 90% at 30% 50%, rgba(6,5,4,.15), rgba(4,3,3,.72) 70%);
+  transition: opacity .18s linear;
+}
+
+.info-panel {
+  position: absolute; z-index: 7;
+  width: min(46%, 620px);
+  max-height: 86%;
+  display: flex; flex-direction: column;
+  padding: 22px 24px 18px;
+  border: 1px solid rgba(201,168,106,.22);
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, rgba(24,20,16,.94), rgba(12,10,8,.96)),
+    radial-gradient(120% 60% at 20% 0%, rgba(201,168,106,.08), transparent 60%);
+  box-shadow: 0 24px 70px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.04);
+  backdrop-filter: blur(14px);
+  transition: opacity .22s ease;
+  overflow: hidden;
+}
+.info-panel::before {
+  /* 左侧一道金线：与画面里被运镜推到左边的卡牌对齐 */
+  content: ''; position: absolute; left: 0; top: 14%; bottom: 14%; width: 1px;
+  background: linear-gradient(180deg, transparent, rgba(232,201,138,.55), transparent);
+}
+.info-panel-close {
+  position: absolute; top: 10px; right: 10px; z-index: 2;
+  width: 26px; height: 26px; border-radius: 50%; cursor: pointer;
+  border: 1px solid rgba(201,168,106,.24); background: rgba(10,8,6,.6);
+  color: var(--text-dim); font-size: 12px; line-height: 1;
+  transition: all .16s;
+}
+.info-panel-close:hover { color: var(--gold-bright); border-color: rgba(201,168,106,.6); background: rgba(201,168,106,.1); }
+
+.info-panel-head { flex: none; padding-right: 26px; }
+.info-panel-kind {
+  font-size: 10.5px; letter-spacing: 3px; text-transform: uppercase;
+  display: block; margin-bottom: 8px;
+}
+.info-panel-head h2 {
+  margin: 0; font-family: var(--font-serif); font-size: clamp(24px, 2.2vw, 34px);
+  letter-spacing: .12em; color: #f4ead6; line-height: 1.2;
+}
+.info-panel-subtitle {
+  margin-top: 6px; font-size: 12.5px; letter-spacing: 2px; color: var(--gold);
+}
+.info-panel-meta {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px;
+  font-size: 11px; color: var(--text-faint); letter-spacing: 1px; align-items: center;
+}
+.info-panel-tag {
+  padding: 2px 8px; border-radius: 10px;
+  border: 1px solid rgba(201,168,106,.22); color: rgba(232,201,138,.85);
+  font-size: 10.5px; letter-spacing: 1px;
+}
+.info-panel-rule {
+  flex: none; height: 1px; margin: 14px 0 12px;
+  background: linear-gradient(90deg, rgba(201,168,106,.5), rgba(201,168,106,.08) 70%, transparent);
+}
+.info-panel-summary {
+  flex: none; margin: 0 0 12px;
+  font-family: var(--font-serif); font-size: 14.5px; line-height: 1.9;
+  color: rgba(244,234,214,.94); letter-spacing: .5px;
+  padding-left: 12px; border-left: 2px solid rgba(201,168,106,.45);
+}
+.info-panel-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 8px;
+  font-size: 13px; line-height: 2; color: rgba(232,224,208,.82);
+  overscroll-behavior: contain;
+}
+.info-panel-body p { margin: 0 0 12px; }
+.info-panel-body::-webkit-scrollbar { width: 5px; }
+.info-panel-body::-webkit-scrollbar-thumb { background: rgba(201,168,106,.24); border-radius: 3px; }
+
+.info-panel-stats {
+  flex: none; display: flex; gap: 26px; margin-top: 14px; padding-top: 12px;
+  border-top: 1px solid rgba(201,168,106,.14);
+}
+.info-panel-stats .label { font-size: 10px; color: var(--text-faint); letter-spacing: 2px; margin-bottom: 3px; }
+.info-panel-stats .value { font-family: var(--font-serif); font-size: 19px; color: #efe2c5; }
+.info-panel-caption {
+  flex: none; margin-top: 12px; font-size: 11.5px; color: var(--text-faint);
+  font-style: italic; letter-spacing: .5px;
+}
+
+/* 竖屏 / 窄窗口：面板落到下方，占满宽度 */
+@media (max-width: 900px), (max-aspect-ratio: 1/1) {
+  .info-panel {
+    width: auto; left: 5% !important; right: 5% !important;
+    top: 52% !important; bottom: 3% !important;
+    transform: none !important; max-height: none;
+  }
+}
+
 /* ------------------------------- Library ------------------------------- */
 
 .deck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 14px; }
@@ -493,4 +610,39 @@ body.recording { background: #000; }
 
 @media (max-width: 1280px) {
   .workspace { grid-template-columns: 220px minmax(0, 1fr) 284px; }
+}
+
+
+/* ------------------------------ 启动屏 ------------------------------ */
+
+.boot-screen {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: radial-gradient(80% 60% at 50% 40%, #1a1611 0%, #0a0908 70%);
+}
+.boot-glyph {
+  font-family: var(--font-serif);
+  font-size: 64px;
+  color: rgba(232, 201, 138, .75);
+  border: 1px solid rgba(232, 201, 138, .28);
+  border-radius: 14px;
+  width: 104px;
+  height: 104px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: boot-pulse 1.8s ease-in-out infinite;
+}
+.boot-text {
+  font-size: 12px;
+  letter-spacing: 4px;
+  color: var(--text-faint);
+}
+@keyframes boot-pulse {
+  0%, 100% { opacity: .55; transform: scale(.99); }
+  50% { opacity: 1; transform: scale(1.01); }
 }

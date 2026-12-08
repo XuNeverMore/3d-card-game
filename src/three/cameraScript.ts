@@ -223,10 +223,23 @@ function shot(layout: LayoutId, count: number, spacing: number, opts: FitOptions
 }
 
 /**
- * 讲解位：固定机位，保证卡牌永远停在画面左侧 1/3、右侧留给文字面板。
+ * 讲解位：固定机位，保证卡牌永远停在**画面左半边**、右侧整块留给简介文字。
  * 数值是按 CARD_W/H 与 FOCUS_CARD 位置反推的，改动其一请同步另一处。
  */
-export const FOCUS_CARD = { x: -0.62, y: 1.5, z: 2.35, s: 1.3 };
+export const FOCUS_CARD = { x: -1.34, y: 1.5, z: 2.35, s: 1.26 };
+
+/**
+ * 讲解时卡牌中心要落在画面的哪个位置（NDC，x: -1 左 / +1 右，y: -1 下 / +1 上）。
+ * 横屏：卡在左 1/3 处竖着立起，右侧 60% 是文字面板；
+ * 竖屏 / 方图：卡在上半部居中，文字面板落到下面。
+ */
+export function focusLayout(aspect: number) {
+  return aspect < 1.05
+    // 竖屏：卡牌占住画面上半部（顶到 6%~50%），下半部整块留给简介
+    ? { ndcX: 0, ndcY: 0.44, widthShare: 0.62, heightShare: 0.42 }
+    : { ndcX: -0.46, ndcY: 0.04, widthShare: 0.42, heightShare: 0.86 };
+}
+
 export const FOCUS_POSE: CamPose = {
   px: 0.58, py: 2.95, pz: 9.55,
   tx: 0.58, ty: 1.46, tz: 2.3,
@@ -332,8 +345,8 @@ export interface ShotInput {
  * 卡牌小成一枚邮票。讲解位要的是"一张卡占满画面"，所以按卡宽反解距离。
  */
 export function focusPose(aspect: number = ASPECT): CamPose {
-  if (Math.abs(aspect - ASPECT) < 0.01) return FOCUS_POSE;
-
+  // 横屏的经典机位已经过反复校准，但卡心仍要按 focusLayout 精确落到左半边，
+  // 所以这里统一用「按画幅反解距离」的算法，只是横屏沿用它熟悉的 11.6° 浅俯角。
   const fov = 32;
   const tan = Math.tan((fov * Math.PI) / 360);
   const tilt = (11.6 * Math.PI) / 180; // 与 FOCUS_POSE 相同的浅俯角
@@ -343,29 +356,32 @@ export function focusPose(aspect: number = ASPECT): CamPose {
   const cz = FOCUS_CARD.z;
   const cy = FOCUS_CARD.y; // 卡片网格的中心高度（group.position.y）
 
-  // 横向占 68%、纵向占 62% 两个约束，取更远的那个（方图/竖屏都不会切边）
-  const dist = Math.max(w / 0.68 / (2 * tan * aspect), h / 0.62 / (2 * tan));
+  const layout = focusLayout(aspect);
+  // 横向占 widthShare、纵向占 heightShare 两个约束，取更远的那个（方图/竖屏都不会切边）
+  const dist = Math.max(w / layout.widthShare / (2 * tan * aspect), h / layout.heightShare / (2 * tan));
 
   const cam = new THREE.PerspectiveCamera(fov, aspect, 0.1, 400);
   const center = new THREE.Vector3(cx, cy, cz);
-  // 卡片中心要落在画面 40% 高度（ndc.y = +0.2），下方留给文字面板
-  const wantY = 0.2;
+  // 迭代求「注视点」：让卡牌中心恰好落在 focusLayout 指定的 NDC 位置。
+  // 先横向：相机沿 X 平移 → 卡牌在画面里反向移动；再纵向：抬高视线 → 卡牌下移。
+  let aimX = cx;
   let aimY = cy;
-  for (let i = 0; i < 4; i++) {
-    cam.position.set(cx, cy + dist * Math.sin(tilt), cz + dist * Math.cos(tilt));
-    cam.lookAt(cx, aimY, cz);
+  for (let i = 0; i < 6; i++) {
+    cam.position.set(aimX, cy + dist * Math.sin(tilt), cz + dist * Math.cos(tilt));
+    cam.lookAt(aimX, aimY, cz);
     cam.updateMatrixWorld();
     cam.updateProjectionMatrix();
     const ndc = center.clone().project(cam);
-    // 抬高视线 → 画面里的卡片下移，因此按误差正比修正
-    aimY += (ndc.y - wantY) * dist * tan;
+    // 画面半宽（米）≈ dist · tan · aspect：NDC 误差 → 世界位移
+    aimX += (ndc.x - layout.ndcX) * dist * tan * aspect;
+    aimY += (ndc.y - layout.ndcY) * dist * tan;
   }
 
   return {
-    px: cx,
+    px: aimX,
     py: cy + dist * Math.sin(tilt),
     pz: cz + dist * Math.cos(tilt),
-    tx: cx,
+    tx: aimX,
     ty: aimY,
     tz: cz,
     fov,

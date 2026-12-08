@@ -11,8 +11,15 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import * as THREE from 'three';
 import { compileTimeline } from '../src/core/timeline.ts';
 import { parseProject } from '../src/core/validate.ts';
-import { samples } from '../server/samples.mjs';
-import { renderCardPng } from '../server/card-render.mjs';
+import { samples } from '../lib/samples.mjs';
+import { renderCardPng } from '../lib/card-render.mjs';
+import { registerFonts } from '../lib/fonts.mjs';
+import { drawQuad } from './lib/quad.mjs';
+
+// 中文必须先注册字体，否则分镜图上的标题/字幕全是豆腐块
+const FONTS = registerFonts();
+const SERIF = `"${FONTS.serif}", serif`;
+const SANS = `"${FONTS.sans}", sans-serif`;
 
 const outDir = path.resolve(process.argv[2] || 'preview/storyboard');
 const step = Number(process.argv[3] || 3);
@@ -67,38 +74,6 @@ const SKY = {
 function projectPoint(x, y, z) {
   const v = new THREE.Vector3(x, y, z).project(camera);
   return [((v.x + 1) / 2) * FW, ((1 - v.y) / 2) * FH, v.z];
-}
-
-/** 用两个三角形做仿射贴图，近似透视（比包围盒准确得多） */
-function drawQuad(ctx, img, pts) {
-  const [p0, p1, p2, p3] = pts;
-  const iw = img.width;
-  const ih = img.height;
-  const drawTri = (a, b, c, ua, ub, uc) => {
-    const denom = (ub[0] - ua[0]) * (uc[1] - ua[1]) - (uc[0] - ua[0]) * (ub[1] - ua[1]);
-    if (Math.abs(denom) < 1e-6) return;
-    const a11 = ((b[0] - a[0]) * (uc[1] - ua[1]) - (c[0] - a[0]) * (ub[1] - ua[1])) / denom;
-    const a21 = ((b[1] - a[1]) * (uc[1] - ua[1]) - (c[1] - a[1]) * (ub[1] - ua[1])) / denom;
-    const a12 = ((c[0] - a[0]) * (ub[0] - ua[0]) - (b[0] - a[0]) * (uc[0] - ua[0])) / denom;
-    const a22 = ((c[1] - a[1]) * (ub[0] - ua[0]) - (b[1] - a[1]) * (uc[0] - ua[0])) / denom;
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(a[0], a[1]);
-    ctx.lineTo(b[0], b[1]);
-    ctx.lineTo(c[0], c[1]);
-    ctx.closePath();
-    ctx.clip();
-    ctx.transform(a11, a21, a12, a22, a[0] - a11 * ua[0] - a12 * ua[1], a[1] - a21 * ua[0] - a22 * ua[1]);
-    ctx.drawImage(img, 0, 0, iw, ih);
-    ctx.restore();
-  };
-  // 卡面 UV：左上(0,0) 右上(1,0) 右下(1,1) 左下(0,1)
-  const u0 = [0, 0];
-  const u1 = [iw, 0];
-  const u2 = [iw, ih];
-  const u3 = [0, ih];
-  drawTri(p0, p1, p2, u0, u1, u2);
-  drawTri(p0, p2, p3, u0, u2, u3);
 }
 
 for (let fi = 0; fi < frames.length; fi++) {
@@ -172,7 +147,7 @@ for (let fi = 0; fi < frames.length; fi++) {
     ctx.fillRect(FW * 0.6, FH * 0.26, 2, FH * 0.46);
     const card = project.deck.cards.find((c) => c.id === st.focus.cardId);
     ctx.fillStyle = 'rgba(242,231,210,.95)';
-    ctx.font = '600 14px sans-serif';
+    ctx.font = `600 14px ${SERIF}`;
     ctx.fillText(card?.name ?? '', FW * 0.63, FH * 0.31);
     ctx.fillStyle = 'rgba(200,190,170,.55)';
     for (let l = 0; l < 9; l++) {
@@ -185,7 +160,7 @@ for (let fi = 0; fi < frames.length; fi++) {
     ctx.save();
     ctx.globalAlpha = st.caption.alpha;
     ctx.fillStyle = 'rgba(245,236,219,.95)';
-    ctx.font = '13px sans-serif';
+    ctx.font = `13px ${SANS}`;
     ctx.textAlign = 'center';
     ctx.fillText(st.caption.text.slice(0, 26), FW / 2, FH * 0.9);
     ctx.restore();
@@ -197,14 +172,14 @@ for (let fi = 0; fi < frames.length; fi++) {
     ctx.fillStyle = 'rgba(5,4,3,.72)';
     ctx.fillRect(0, 0, FW, FH);
     ctx.fillStyle = '#f2e7d2';
-    ctx.font = '700 38px serif';
+    ctx.font = `700 38px ${SERIF}`;
     ctx.textAlign = 'center';
     ctx.fillText(st.title.title, FW / 2, FH * 0.47);
-    ctx.font = '12px sans-serif';
+    ctx.font = `12px ${SANS}`;
     ctx.fillStyle = '#c9a86a';
     ctx.fillText(st.title.subtitle ?? '', FW / 2, FH * 0.57);
     if (st.title.lines?.length) {
-      ctx.font = '11px sans-serif';
+      ctx.font = `11px ${SANS}`;
       ctx.fillStyle = 'rgba(230,220,200,.7)';
       st.title.lines.forEach((l, i) => ctx.fillText(l, FW / 2, FH * 0.66 + i * 15));
     }

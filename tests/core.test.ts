@@ -5,7 +5,7 @@ import { focusPose } from '../src/three/cameraScript';
 import { computeSlots } from '../src/core/layout';
 import { buildEditList } from '../src/core/editlist';
 import { sampleCamera, buildCameraKeys } from '../src/three/cameraScript';
-import { localGenerate } from '../server/local-generator.mjs';
+import { localGenerate } from '../lib/local-generator.mjs';
 
 const fixture = () => ({
   deck: {
@@ -235,7 +235,7 @@ describe('回归：布局与关键帧（曾经踩过的坑）', () => {
 
 describe('离线拆解器（无 agent 时的保底路径）', () => {
   it('从一段中文脚本里抽出足够多的卡，且不重复', async () => {
-    const { localGenerate } = await import('../server/local-generator.mjs');
+    const { localGenerate } = await import('../lib/local-generator.mjs');
     const out = localGenerate(
       '李白入长安。天宝元年，李白奉诏入京，供奉翰林。天宝三载，赐金放还。安史之乱中入永王李璘幕府，兵败流放夜郎。途中遇赦，作《早发白帝城》。',
       '李白',
@@ -247,7 +247,7 @@ describe('离线拆解器（无 agent 时的保底路径）', () => {
   });
 
   it('生成的分镜引用的卡全都存在，且能通过校验', async () => {
-    const { localGenerate } = await import('../server/local-generator.mjs');
+    const { localGenerate } = await import('../lib/local-generator.mjs');
     const out = localGenerate('郑和七下西洋。永乐三年，宝船从刘家港出发，抵达满剌加。宣德年后海禁。');
     const ids = new Set(out.deck.cards.map((c: { id: string }) => c.id));
     for (const b of out.script.beats) {
@@ -295,7 +295,7 @@ describe('画幅（16:9 / 9:16 / 4:5 / 1:1）', () => {
   });
 
   it('竖屏排布更紧凑（避免镜头被推到大老远）', async () => {
-    const { samples } = await import('../server/samples.mjs');
+    const { samples } = await import('../lib/samples.mjs');
     const spread = (aspect: string) => {
       const proj = parseProject(structuredClone(samples[0].project)).project!;
       proj.deck.stage.aspect = aspect as never;
@@ -341,5 +341,100 @@ describe('录制合成器（字幕 / 标题卡要真的进画面）', () => {
     } finally {
       doc.document = prev;
     }
+  });
+});
+
+describe('卡面绘制（图为主体 / 边框盖在上面 / 简介收进 ⓘ）', () => {
+  it('卡面比例是 3:4.2，预览接口与 3D 卡牌几何一致', async () => {
+    const { CARD_RATIO, TEX_W, TEX_H, cardSize } = await import('../src/cards/cardArt');
+    expect(CARD_RATIO).toBeCloseTo(3 / 4.2, 5);
+    expect(cardSize(TEX_W).h).toBe(TEX_H);
+    const { CARD_W, CARD_H, CARD_RATIO: LAYOUT_RATIO } = await import('../src/core/layout');
+    expect(CARD_W / CARD_H).toBeCloseTo(CARD_RATIO, 5);
+    expect(LAYOUT_RATIO).toBeCloseTo(CARD_RATIO, 5);
+  });
+
+  it('边框只占最外圈：卡面中段必须是图片，不是被边框糊住', async () => {
+    const { createCanvas } = await import('@napi-rs/canvas');
+    const { drawCard, cardSize } = await import('../src/cards/cardArt');
+    const { w, h } = cardSize(512);
+    const canvas = createCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+    drawCard(ctx, { id: 't', name: '测试卡', kind: 'person', era: '东汉' }, { width: w });
+
+    const px = (x: number, y: number) => Array.from(ctx.getImageData(x, y, 1, 1).data);
+    const mid = px(Math.round(w * 0.5), Math.round(h * 0.45));
+    const left = px(Math.round(w * 0.5), Math.round(h * 0.45) - Math.round(h * 0.4));
+    // 中段要比卡片上沿（边框 + 压暗区）亮得多
+    expect(mid[0]).toBeGreaterThan(left[0] + 40);
+    // 边框带本身是不透明的深色
+    const edge = px(2, Math.round(h * 0.5));
+    expect(edge[3]).toBe(255);
+    expect(edge[0]).toBeLessThan(120);
+  });
+
+  it('没有立绘时会画出程序化主视觉（不是一块纯渐变）', async () => {
+    const { createCanvas } = await import('@napi-rs/canvas');
+    const { drawCard, cardSize } = await import('../src/cards/cardArt');
+    const { w, h } = cardSize(384);
+    const canvas = createCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+    drawCard(ctx, { id: 'ink', name: '水墨', kind: 'place' }, { width: w });
+    const row = ctx.getImageData(0, Math.round(h * 0.52), w, 1).data;
+    const lums: number[] = [];
+    for (let i = 0; i < row.length; i += 4) lums.push(row[i]);
+    const spread = Math.max(...lums) - Math.min(...lums);
+    expect(spread).toBeGreaterThan(20); // 有山脊/天空的层次
+  });
+
+  it('简介不再画在卡面上；只有 ⓘ 图标在右下角', async () => {
+    const { createCanvas } = await import('@napi-rs/canvas');
+    const { drawCard, cardSize } = await import('../src/cards/cardArt');
+    const { w, h } = cardSize(512);
+    const canvas = createCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+    const details = '这是一段很长很长的详细简介，本来会铺满卡面下半部，现在应该完全看不到。'.repeat(4);
+    drawCard(ctx, { id: 'd', name: '简介', kind: 'concept', summary: '一句话', details }, { width: w });
+
+    // ⓘ 图标：明亮的金属圆盘（圆心是深色的 i 字，取圆心右侧的盘面）
+    const icon = Array.from(ctx.getImageData(Math.round(w * 0.86 + w * 0.035), Math.round(h * 0.9025), 1, 1).data);
+    expect(icon[0]).toBeGreaterThan(170);
+    expect(icon[1]).toBeGreaterThan(140);
+    // 卡面中部（原描述文字区）应该留给图片
+    const mid = Array.from(ctx.getImageData(Math.round(w * 0.5), Math.round(h * 0.62), 1, 1).data);
+    expect(mid[3]).toBe(255);
+  });
+});
+
+describe('ⓘ 运镜（卡牌飞到屏幕左半边，右侧放简介）', () => {
+  it('讲解位把卡心固定在左半边，卡片不越过中线', async () => {
+    const { focusPose, FOCUS_CARD } = await import('../src/three/cameraScript');
+    const THREE = await import('three');
+    const { CARD_W, CARD_H } = await import('../src/core/layout');
+    for (const aspect of [16 / 9, 4 / 3]) {
+      const p = focusPose(aspect);
+      const cam = new THREE.PerspectiveCamera(p.fov, aspect, 0.1, 400);
+      cam.position.set(p.px, p.py, p.pz);
+      cam.lookAt(p.tx, p.ty, p.tz);
+      cam.updateMatrixWorld();
+      cam.updateProjectionMatrix();
+      const center = new THREE.Vector3(FOCUS_CARD.x, FOCUS_CARD.y, FOCUS_CARD.z).project(cam);
+      const right = new THREE.Vector3(FOCUS_CARD.x + (CARD_W * FOCUS_CARD.s) / 2, FOCUS_CARD.y, FOCUS_CARD.z).project(cam);
+      expect(center.x).toBeLessThan(-0.2); // 明显偏左
+      expect(right.x).toBeLessThan(0.2); // 右半屏留给文字
+      const top = new THREE.Vector3(FOCUS_CARD.x, FOCUS_CARD.y + (CARD_H * FOCUS_CARD.s) / 2, FOCUS_CARD.z).project(cam);
+      const bottom = new THREE.Vector3(FOCUS_CARD.x, FOCUS_CARD.y - (CARD_H * FOCUS_CARD.s) / 2, FOCUS_CARD.z).project(cam);
+      expect(Math.abs(top.y)).toBeLessThan(1);
+      expect(Math.abs(bottom.y)).toBeLessThan(1);
+    }
+  });
+
+  it('竖屏时卡片在上半部居中，简介落到下方', async () => {
+    const { focusPose, focusLayout } = await import('../src/three/cameraScript');
+    const layout = focusLayout(9 / 16);
+    expect(layout.ndcY).toBeGreaterThan(0);
+    expect(layout.ndcX).toBe(0);
+    const p = focusPose(9 / 16);
+    expect(p.pz).toBeGreaterThan(focusPose(16 / 9).pz);
   });
 });

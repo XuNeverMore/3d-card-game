@@ -5,12 +5,15 @@
   "type": "module",
   "description": "史卡 STAGECRAFT — 用卡牌讲述历史的 3D 短视频工作台",
   "scripts": {
-    "dev": "node --import ./server/dev-loader.mjs server/index.mjs",
-    "build": "vite build",
-    "start": "NODE_ENV=production node server/index.mjs",
-    "preview": "NODE_ENV=production node server/index.mjs",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "node scripts/serve.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "render:cards": "node --import tsx scripts/render-cards.mjs",
+    "render:storyboard": "node --import tsx scripts/storyboard.mjs",
+    "render:composite": "node --import tsx scripts/composite-preview.mjs",
+    "render:focus": "node --import tsx scripts/focus-mock.mjs"
   },
   "dependencies": {
     "@fontsource/noto-sans-sc": "^5.3.2",
@@ -18,12 +21,13 @@
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@react-three/postprocessing": "^3.2.2",
-    "express": "^5.3.0",
     "marked": "^18.4.0",
+    "next": "^16.5.1",
     "postprocessing": "^6.39.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0",
+    "tsx": "^4.23.15",
     "zod": "^4.6.7",
     "zustand": "^5.1.0"
   },

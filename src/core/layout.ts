@@ -13,8 +13,10 @@ export interface Slot {
   depth: number;
 }
 
+/** 卡牌尺寸：宽 1.56，高按卡面比例 3:4.2 推导（与 cardArt 的 TEX_W/TEX_H 一致） */
 export const CARD_W = 1.56;
-export const CARD_H = 2.2;
+export const CARD_RATIO = 3 / 4.2;
+export const CARD_H = CARD_W / CARD_RATIO;
 
 export function computeSlots(layout: LayoutId, count: number, spacing = 1): Slot[] {
   const n = Math.max(0, count);
@@ -88,6 +90,10 @@ export function computeSlots(layout: LayoutId, count: number, spacing = 1): Slot
   }
 }
 
-/** 讲解位：放大卡牌悬浮在镜头前的固定位置 */
-export const FOCUS_ANCHOR = { x: -1.55, y: 2.05, z: 1.5 };
-export const PANEL_ANCHOR = { x: 2.35, y: 1.72, z: 1.2 };
+/**
+ * 讲解位：放大卡牌悬浮在镜头前的固定位置。
+ * 之所以要用真牌面而不是贴一张 DOM 图：卡牌立起来时还有接触阴影、背光、泛光与景深一起工作，
+ * 这才是「运镜」而不是「弹窗」。x 为负 → 卡在画面左半边，右侧留给简介文字。
+ */
+export const FOCUS_ANCHOR = { x: -1.34, y: 1.5, z: 2.35 };
+export const PANEL_ANCHOR = { x: 1.2, y: 1.55, z: 1.6 };

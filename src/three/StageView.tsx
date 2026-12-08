@@ -8,6 +8,9 @@ import { frameBus } from './bus';
 import { type FrameState } from '../core/timeline';
 import { ASPECT_META } from '../core/schema';
 import { toast } from '../ui/toast';
+import { InfoPanel } from './InfoPanel';
+import { InfoHint } from './InfoHint';
+import { focusBus } from './bus';
 
 /**
  * 舞台视口：
@@ -21,6 +24,13 @@ export function StageView() {
   const recording = useStudio((s) => s.recording);
   const mode = useStudio((s) => s.mode);
   const [frame, setFrame] = useState<FrameState | null>(null);
+  // ⓘ 面板开着时，时间轴那套讲解面板让位（否则两块简介会叠在一起）
+  const [infoOpen, setInfoOpen] = useState(false);
+  useEffect(() => {
+    const sync = () => setInfoOpen(Boolean(focusBus.request));
+    sync();
+    return focusBus.subscribe(sync);
+  }, []);
   const frameRef = useRef(0);
   const focusCard = useMemo(() => {
     if (!frame?.focus.cardId || !project) return null;
@@ -107,10 +117,13 @@ export function StageView() {
         </div>
       )}
 
-      {/* 讲解面板：放大卡牌旁的文字（放映/录制时同样要出现，这是成片的核心信息） */}
-      {focusCard && frame && frame.focus.panel > 0.01 && (
+      {/* 讲解面板：卡牌被运镜推到左半边后，右侧展开完整简介（放映/录制时同样出现） */}
+      {!infoOpen && focusCard && frame && frame.focus.panel > 0.01 && (
         <FocusPanel card={focusCard} progress={frame.focus.panel} readonly={isPresent} portrait={ratio < 1} />
       )}
+      {/* 点 ⓘ 手动讲解：不依赖时间轴，直接接管右侧简介 */}
+      {!isPresent && <InfoPanel portrait={ratio < 1} />}
+      {!isPresent && <InfoHint />}
 
       {isPresent && <PresentHud frame={frame} />}
       {recording && (
@@ -234,6 +247,8 @@ const StageCanvas = memo(function StageCanvas() {
       dpr={[1, 1.8]}
       gl={{ antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' }}
       camera={{ position: [0, 11, 13], fov: 34, near: 0.1, far: 200 }}
+      // 点空白处 = 退出讲解（回到时间轴镜头）
+      onPointerMissed={() => focusBus.clear()}
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping;
         gl.toneMappingExposure = 1.05;

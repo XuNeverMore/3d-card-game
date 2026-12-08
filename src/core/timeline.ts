@@ -11,7 +11,7 @@ import {
   type Beat, type CameraId, type Card, type CardPose, type EffectId, type LayoutId,
   type PaletteId, type Project, type TerrainId, type TimeOfDay, type WeatherId,
 } from './schema';
-import { computeSlots, CARD_W } from './layout';
+import { computeSlots, CARD_W, CARD_H } from './layout';
 import { buildCameraKeys, sampleCamera, parkingSpot, stackSpot, focusPose, FOCUS_CARD, type CamPose } from '../three/cameraScript';
 import { ASPECT_META } from './schema';
 import type { AspectId } from './schema';
@@ -609,4 +609,4 @@ export function focusPanelText(card: Card): string {
   return card.details || card.summary || '';
 }
 
-export const CARD_DIMENSIONS = { width: CARD_W, height: 2.2 };
+export const CARD_DIMENSIONS = { width: CARD_W, height: CARD_H };
