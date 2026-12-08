@@ -231,3 +231,28 @@ describe('回归：布局与关键帧（曾经踩过的坑）', () => {
     expect(cam.pz).toBeGreaterThan(2);
   });
 });
+
+describe('离线拆解器（无 agent 时的保底路径）', () => {
+  it('从一段中文脚本里抽出足够多的卡，且不重复', async () => {
+    const { localGenerate } = await import('../server/local-generator.mjs');
+    const out = localGenerate(
+      '李白入长安。天宝元年，李白奉诏入京，供奉翰林。天宝三载，赐金放还。安史之乱中入永王李璘幕府，兵败流放夜郎。途中遇赦，作《早发白帝城》。',
+      '李白',
+    );
+    const names = out.deck.cards.map((c: { name: string }) => c.name);
+    expect(names.length).toBeGreaterThanOrEqual(5);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names[0]).toBe('李白');
+  });
+
+  it('生成的分镜引用的卡全都存在，且能通过校验', async () => {
+    const { localGenerate } = await import('../server/local-generator.mjs');
+    const out = localGenerate('郑和七下西洋。永乐三年，宝船从刘家港出发，抵达满剌加。宣德年后海禁。');
+    const ids = new Set(out.deck.cards.map((c: { id: string }) => c.id));
+    for (const b of out.script.beats) {
+      if (b.cardId) expect(ids.has(b.cardId)).toBe(true);
+    }
+    const res = parseProject({ schemaVersion: 1, id: 'p-local', title: 't', deck: out.deck, script: out.script });
+    expect(res.ok).toBe(true);
+  });
+});

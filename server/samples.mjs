@@ -175,6 +175,79 @@ const beats = [
   { id: 'b23', type: 'outro', title: '赤壁', subtitle: '大江东去，浪淘尽，千古风流人物。', lines: ['208 年 · 冬', '孙刘联军 5 万 · 曹军 20 余万', '中国历史的分水岭'], duration: 8 },
 ];
 
+
+/* ------------------------------ 样例二：郑和下西洋 ------------------------------ */
+
+const zhengHeCards = [
+  {
+    id: 'zhenghe', kind: 'person', name: '郑和', subtitle: '钦差总兵太监', era: '明 · 1371–1433 年',
+    tags: ['航海', '外交', '船队'], summary: '七下西洋，把大明的旗帜插到非洲东岸。',
+    details: '郑和，本姓马，云南昆阳人，回族。十岁被明军掳入宫中为宦者，后随燕王朱棣起兵有功，赐姓郑。\n\n永乐三年（1405 年）起，他率两百余艘海船、两万七千余人七次远航，最远抵达东非麻林（今肯尼亚马林迪）。船队带去丝绸、瓷器，带回香料、象牙与长颈鹿。\n\n他不以征服为目的，而以"宣德化、柔远人"为使命，是中国历史上最和平的一次远洋。',
+    stats: [{ label: '船队', value: '200+' }, { label: '航次', value: '7' }, { label: '最远', value: '东非' }],
+    color: '#2f5f6b',
+  },
+  {
+    id: 'baochuan', kind: 'artifact', name: '宝船', subtitle: '九桅十二帆', era: '1405 年',
+    tags: ['巨舰', '水密舱'], summary: '长四十四丈的巨舰，比哥伦布的船大上数倍。',
+    details: '《明史·郑和传》载宝船"修四十四丈，广十八丈"。按明尺折算，长约 130 米、宽约 54 米，有九桅十二帆，设水密隔舱。\n\n这样一艘木质帆船，在今天看来仍近乎奇迹。学界对其尺寸有争议，但郑和船队规模冠绝当时世界，是没有疑问的。',
+    stats: [{ label: '长度', value: '≈130m' }, { label: '桅杆', value: '9' }],
+    color: '#3d5a44',
+  },
+  {
+    id: 'yongle', kind: 'person', name: '永乐帝', subtitle: '明成祖 · 朱棣', era: '明 · 1360–1424 年',
+    tags: ['靖难', '迁都', '永乐大典'], summary: '夺侄之位、迁都北京，用一场远航证明自己的合法性。',
+    details: '朱棣以"靖难"之名起兵，四年而取天下。他迁都北京、修《永乐大典》、五征漠北，也把巨额财富投进了下西洋。\n\n有史家认为，郑和的船队一面宣威，一面也在海外搜寻建文帝的下落——政治焦虑与帝国雄心，常常是同一种东西。',
+    stats: [{ label: '在位', value: '22年' }, { label: '远征', value: '5次' }],
+    color: '#7a5a2a',
+  },
+  {
+    id: 'malacca', kind: 'place', name: '满剌加', subtitle: '今马六甲', era: '1405 年',
+    tags: ['咽喉', '中转港'], summary: '东西洋之间最窄的一道门，谁控制它谁就控制海路。',
+    details: '满剌加扼守马六甲海峡，是印度洋与南海之间唯一的咽喉。郑和船队在此设立官厂（仓库与中转站），屯粮、修船、分船队。\n\n大明没有把它变成殖民地，而是册封其王、立碑为记——这是另一种帝国逻辑。',
+    stats: [{ label: '地位', value: '咽喉' }],
+    color: '#4a6b57',
+  },
+  {
+    id: 'giraffe', kind: 'concept', name: '麒麟', subtitle: '长颈鹿 · 1414 年', era: '1414 年',
+    tags: ['祥瑞', '朝贡'], summary: '榜葛剌进贡的长颈鹿，被当作传说中的麒麟。',
+    details: '永乐十二年（1414 年），榜葛剌（今孟加拉）使者献上长颈鹿。因发音近似"麒麟"，满朝以为祥瑞降世，翰林院作《瑞应麒麟图》。\n\n一只非洲的动物，就这样成了帝国正当性的注脚。',
+    stats: [{ label: '象征', value: '天命' }],
+    color: '#6b5a7a',
+  },
+  {
+    id: 'hanghai', kind: 'event', name: '七下西洋', subtitle: '1405–1433 年', era: '明 · 永乐至宣德',
+    tags: ['远航', '朝贡贸易'], summary: '二十八年，七次远航，最后以一封奏折收场。',
+    details: '从 1405 年到 1433 年，郑和船队七次出海，访问三十余国。宣德八年，郑和病逝于归途（一说古里）。\n\n此后明廷以"费钱粮数十万"为由停止远航，宝船图纸散佚，中国转向海禁。六十多年后，达伽马绕过好望角抵达印度——世界从此换了一副面孔。',
+    stats: [{ label: '跨度', value: '28年' }, { label: '访问', value: '30+国' }],
+    color: '#a3442f',
+  },
+  {
+    id: 'haijin', kind: 'concept', name: '海禁', subtitle: '片板不许下海', era: '明 · 洪武起',
+    tags: ['国策', '闭关'], summary: '把海洋关在门外，也把未来关在了门外。',
+    details: '明初即行海禁，"片板不许下海"。下西洋是国家垄断的例外，民间贸易却被严厉禁止。\n\n当远航的成本无法用朝贡贸易覆盖，停止就成了必然。一个曾经拥有最强大舰队的国家，主动退出了海洋。',
+    stats: [{ label: '影响', value: '深远' }],
+    color: '#3f5068',
+  },
+];
+
+const zhengHeBeats = [
+  { id: 'z1', type: 'prologue', title: '郑和下西洋', subtitle: '永乐三年 · 1405 年', duration: 5 },
+  { id: 'z2', type: 'scene', weather: 'clear', terrain: 'sea', timeOfDay: 'dawn', palette: 'jade', camera: 'crown', duration: 3.5, caption: '刘家港，两百余艘海船整装待发。' },
+  { id: 'z3', type: 'card', cardId: 'yongle', pose: 'slam', detail: true, duration: 8, caption: '一个以藩王身份夺位的皇帝，需要一场空前的远航。' },
+  { id: 'z4', type: 'card', cardId: 'zhenghe', pose: 'enter', detail: true, duration: 9, caption: '郑和，三十四岁，钦差总兵太监。' },
+  { id: 'z5', type: 'card', cardId: 'baochuan', pose: 'enter', duration: 5, caption: '九桅十二帆，长四十四丈。' },
+  { id: 'z6', type: 'effect', effect: 'motes', duration: 4 },
+  { id: 'z7', type: 'layout', preset: 'line', duration: 2.5 },
+  { id: 'z8', type: 'card', cardId: 'malacca', pose: 'enter', duration: 5, caption: '满剌加：东西洋之间最窄的一道门。' },
+  { id: 'z9', type: 'card', cardId: 'giraffe', pose: 'focus', duration: 7, caption: '一只长颈鹿被当作麒麟，写进了帝国的祥瑞。' },
+  { id: 'z10', type: 'scene', weather: 'fog', timeOfDay: 'dusk', palette: 'slate', duration: 3 },
+  { id: 'z11', type: 'card', cardId: 'hanghai', pose: 'enter', detail: true, duration: 8, caption: '二十八年间，七次远航，三十余国。' },
+  { id: 'z12', type: 'card', cardId: 'haijin', pose: 'aside', duration: 6, caption: '宣德之后，远航停止，海图焚毁。' },
+  { id: 'z13', type: 'layout', preset: 'arc', duration: 2.5 },
+  { id: 'z14', type: 'caption', text: '六十余年后，达伽马绕过好望角抵达印度。', style: 'quote', duration: 5 },
+  { id: 'z15', type: 'outro', title: '郑和之后，再无郑和', subtitle: '梁启超', lines: ['1405–1433', '七下西洋 · 三十余国', '中国最后一次面向海洋'], duration: 8 },
+];
+
 export const samples = [
   {
     id: 'chibi',
@@ -201,6 +274,25 @@ export const samples = [
         cards,
       },
       script: { id: 'script-chibi', title: '赤壁：一夜火，三分天下', logline: '当铁索锁住战船，风就成了唯一的胜负手。', beats, options: { captions: true, autoCamera: true, fps: 30 } },
+    },
+  },
+  {
+    id: 'zhenghe',
+    blurb: '7 张卡 · 宝船、麒麟、海禁与一个帝国转身的背影',
+    project: {
+      schemaVersion: 1,
+      id: 'sample-zhenghe',
+      title: '郑和下西洋：中国最后一次面向海洋',
+      deck: {
+        id: 'deck-zhenghe',
+        title: '郑和下西洋',
+        subtitle: '永乐三年 · 1405 年',
+        era: '明初',
+        theme: { name: '青瓷·碧海', palette: 'jade', preset: 'ink', accent: '#7fb6a4', paper: '#e9e4d4', fontHeading: '"Noto Serif SC", serif', fontBody: '"Noto Sans SC", sans-serif' },
+        stage: { layout: 'arc', camera: 'chronicle', weather: 'clear', terrain: 'sea', timeOfDay: 'dawn', palette: 'jade', spacing: 1, cardScale: 1, showLabels: true, vignette: 0.5 },
+        cards: zhengHeCards,
+      },
+      script: { id: 'script-zhenghe', title: '郑和下西洋', logline: '当帝国主动转过身去，海洋就把机会交给了别人。', beats: zhengHeBeats, options: { captions: true, autoCamera: true, fps: 30 } },
     },
   },
 ];

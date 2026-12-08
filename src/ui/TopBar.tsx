@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useStudio } from '../store';
 import { fmt } from '../three/StageView';
-import { saveProjectToServer } from '../ui/persist';
-import { toast } from './toast';
+import { saveProject } from './saveShortcut';
 
 interface Props {
   tab: 'card' | 'stage' | 'script';
@@ -25,26 +24,6 @@ export function TopBar({ tab, onTab }: Props) {
   const [title, setTitle] = useState(project?.title ?? '');
 
   useEffect(() => setTitle(project?.title ?? ''), [project?.id, project?.title]);
-
-  const save = async () => {
-    if (!project) return;
-    useStudio.getState().setSaving(true);
-    try {
-      await saveProjectToServer(project);
-      useStudio.getState().markSaved(new Date().toISOString());
-      toast('已保存到项目库', 'ok');
-    } catch (err) {
-      toast(`保存失败：${(err as Error).message}`, 'error');
-    } finally {
-      useStudio.getState().setSaving(false);
-    }
-  };
-
-  useEffect(() => {
-    const handler = () => void save();
-    document.addEventListener('stagecraft:save', handler);
-    return () => document.removeEventListener('stagecraft:save', handler);
-  });
 
   return (
     <div className="topbar">
@@ -99,7 +78,7 @@ export function TopBar({ tab, onTab }: Props) {
       <button className="btn primary" disabled={!project} onClick={() => setPanel('exportOpen', true)}>
         导出
       </button>
-      <button className="btn" disabled={!project || saving} onClick={save} title="保存 (Ctrl+S)">
+      <button className="btn" disabled={!project || saving} onClick={() => void saveProject()} title="保存 (Ctrl+S)">
         保存
       </button>
       <span className="badge" style={{ marginLeft: 2 }}>{fmt(duration)}</span>

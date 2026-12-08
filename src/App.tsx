@@ -12,6 +12,7 @@ import { ExportModal } from './ui/ExportModal';
 import { ShortcutsModal } from './ui/ShortcutsModal';
 import { WelcomeScreen } from './ui/WelcomeScreen';
 import { useToast } from './ui/toast';
+import { bindSaveShortcut } from './ui/saveShortcut';
 import { parseProject } from './core/validate';
 
 export function App() {
@@ -129,6 +130,9 @@ export function App() {
     else if (!useStudio.getState().playing) pause();
   }, [recording]);
 
+  // 保存快捷键：放映/全屏时 TopBar 不在，由 App 统一兜住
+  useEffect(() => bindSaveShortcut(), []);
+
   const closeAll = useCallback(() => {
     setPanel('libraryOpen', false);
     setPanel('agentOpen', false);
@@ -168,7 +172,16 @@ export function App() {
             borderColor: t.tone === 'error' ? '#5a2b26' : t.tone === 'warn' ? '#4a3a22' : t.tone === 'ok' ? '#2c4a3f' : '#3b342a',
             color: t.tone === 'error' ? '#f0b2a8' : t.tone === 'ok' ? '#b7e3d2' : undefined,
           }}>
-            {t.text}
+            <span>{t.text}</span>
+            {t.action && (
+              <button
+                className="btn ghost small"
+                style={{ marginLeft: 10 }}
+                onClick={() => { t.action?.run(); useToast.getState().drop(t.id); }}
+              >
+                {t.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>

@@ -16,9 +16,11 @@ import { renderCardPng } from '../server/card-render.mjs';
 
 const outDir = path.resolve(process.argv[2] || 'preview/storyboard');
 const step = Number(process.argv[3] || 3);
+const sampleId = process.argv[4] || 'chibi';
 fs.mkdirSync(outDir, { recursive: true });
 
-const parsed = parseProject(samples[0].project);
+const sample = samples.find((x) => x.id === sampleId) ?? samples[0];
+const parsed = parseProject(sample.project);
 if (!parsed.ok) {
   console.error(parsed.issues);
   process.exit(1);

@@ -5,7 +5,7 @@
  * 它也是 agent 输出的对照基线：生成结果永远要过同一套校验。
  */
 
-const PERSON_HINTS = /(曹操|刘备|孙权|诸葛亮|周瑜|关羽|张飞|赵云|司马懿|吕布|董卓|袁绍|韩信|项羽|刘邦|项羽|嬴政|秦始皇|汉武帝|卫青|霍去病|张骞|王昭君|杨玉环|武则天|李世民|李隆基|安禄山|郭子仪|李白|杜甫|岳飞|韩世忠|完颜宗弼|成吉思汗|忽必烈|朱元璋|刘伯温|徐达|常遇春|张居正|戚继光|郑和|王阳明|李自成|吴三桂|康熙|乾隆|林则徐|曾国藩|李鸿章|左宗棠|梁启超|孙文|孙中山|袁世凯|鲁迅|拿破仑|俾斯麦|凯撒|亚历山大|汉尼拔)/g;
+const PERSON_HINTS = /(曹操|刘备|孙权|诸葛亮|周瑜|关羽|张飞|赵云|司马懿|吕布|董卓|袁绍|韩信|项羽|刘邦|项羽|嬴政|秦始皇|汉武帝|卫青|霍去病|张骞|王昭君|杨玉环|武则天|李世民|李隆基|安禄山|郭子仪|李白|杜甫|岳飞|韩世忠|完颜宗弼|成吉思汗|忽必烈|朱元璋|刘伯温|徐达|常遇春|张居正|戚继光|郑和|王阳明|李自成|吴三桂|康熙|乾隆|林则徐|曾国藩|李鸿章|左宗棠|梁启超|孙文|孙中山|袁世凯|鲁迅|拿破仑|俾斯麦|凯撒|亚历山大|汉尼拔|陶渊明|王维|孟浩然|白居易|李商隐|杜牧|苏轼|苏东坡|欧阳修|王安石|司马光|李清照|辛弃疾|陆游|柳永|韩愈|柳宗元|范仲淹|文天祥|关汉卿|马致远|汤显祖|曹雪芹|吴承恩|罗贯中|施耐庵|顾炎武|黄宗羲|王夫之|龚自珍|魏源|严复|康有为|谭嗣同|秋瑾|宋教仁|蔡锷|张学良|杨虎城|彭德怀|林彪|粟裕|李宗仁|白崇禧|傅作义|蒋介石|宋美龄|宋庆龄|汪精卫|溥仪|光绪|慈禧|咸丰|道光|嘉庆|雍正|康熙|顺治|努尔哈赤|皇太极|多尔衮|鳌拜|年羹尧|和珅|纪晓岚|刘墉|袁枚|郑板桥|唐伯虎|徐霞客|李时珍|宋应星|徐光启|郭守敬|沈括|毕昇|蔡伦|张衡|祖冲之|华佗|张仲景|扁鹊|孙思邈|李冰|郑国|商鞅|李斯|韩非|荀子|孟子|孔子|老子|庄子|墨子|鬼谷子|苏秦|张仪|乐毅|田单|廉颇|蔺相如|赵括|白起|王翦|蒙恬|章邯|英布|彭越|樊哙|萧何|曹参|陈平|周勃|周亚夫|李广|程不识|赵充国|陈汤|班超|马援|耿恭|窦宪|班固|司马迁|东方朔|司马相如|卓文君|杨雄|刘向|王莽|光武帝|刘秀|邓禹|冯异|岑彭|吴汉|耿弇|马武|虞诩|杨震|陈蕃|李膺|皇甫嵩|朱儁|卢植|董太师|华雄|颜良|文丑|张郃|徐晃|于禁|乐进|张辽|许褚|典韦|夏侯惇|夏侯渊|曹仁|曹洪|曹丕|曹植|曹睿|司马昭|司马炎|邓艾|钟会|姜维|魏延|马超|黄忠|庞统|法正|马谡|王平|廖化|关平|关兴|张苞|刘禅|孙策|孙坚|孙皓|鲁肃|吕蒙|陆逊|甘宁|太史慈|黄盖|程普|韩当|周泰|丁奉|诸葛瑾|诸葛恪)/g;
 const EVENT_HINTS = /(之战|之役|之变|起义|兵变|政变|和约|条约|变法|改革|远征|北伐|南征|东征|围城|会战|大火|瘟疫|大旱|饥荒|革命|独立|建国|灭亡|迁都|封禅)/g;
 const PLACE_HINTS = /(长安|洛阳|许昌|邺城|赤壁|官渡|合肥|襄阳|荆州|益州|汉中|成都|建业|洛阳|长安|崖山|山海关|漠北|西域|河西走廊|敦煌|玉门关|阳关|虎牢关|函谷关|潼关|淝水|垓下|巨鹿|邯郸|大梁|临淄|会稽|钱塘|京师|北京|南京|江宁|天津|威海卫|黄海|渤海|台州|泉州|广州|虎门|卢沟桥|宛平|延安)/g;
 const FACTION_HINTS = /(汉室|朝廷|宦官|外戚|士族|魏军|蜀军|吴军|曹军|袁军|叛军|义军|水军|骑兵|金军|宋军|元军|明军|清军|北洋|同盟会|共产党|国民党|联合国)/g;
@@ -35,6 +35,10 @@ const PALETTE_WORDS = [
   { re: /(金|皇|帝|登基|盛世)/, palette: 'gold' },
 ];
 
+const ERA_NAME = /(开元|天宝|贞观|武德|永徽|显庆|神龙|景云|先天|至德|乾元|上元|宝应|广德|永泰|大历|建中|兴元|贞元|永贞|元和|长庆|宝历|太和|开成|会昌|大中|咸通|乾符|广明|中和|光启|文德|天祐|建隆|乾德|开宝|太平兴国|雍熙|端拱|淳化|至道|咸平|景德|大中祥符|天禧|乾兴|天圣|明道|景祐|宝元|康定|庆历|皇祐|至和|嘉祐|治平|熙宁|元丰|元祐|绍圣|元符|建中靖国|崇宁|大观|政和|重和|宣和|靖康|建炎|绍兴|隆兴|乾道|淳熙|绍熙|庆元|嘉泰|开禧|嘉定|宝庆|绍定|端平|嘉熙|淳祐|宝祐|开庆|景定|咸淳|德祐|景炎|祥兴|洪武|建文|永乐|洪熙|宣德|正统|景泰|天顺|成化|弘治|正德|嘉靖|隆庆|万历|泰昌|天启|崇祯|顺治|康熙|雍正|乾隆|嘉庆|道光|咸丰|同治|光绪|宣统)/g;
+const WORK_TITLE = /《([^》]{2,16})》/g;
+const YEAR = /(公元前?\s?\d{1,4}\s?年|\d{2,4}\s?年[（(]?\d{0,4}[）)]?)/g;
+
 export function localGenerate(scriptText, options = {}) {
   const text = String(scriptText || '').slice(0, 20000);
   const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
@@ -52,7 +56,7 @@ export function localGenerate(scriptText, options = {}) {
       name: clean,
       subtitle: extra.subtitle,
       era: extra.era,
-      tags: [],
+      tags: extra.tags ?? [],
       summary: extra.summary || summarize(clean, kind, text),
       details: extra.details || detailFor(clean, kind, text),
       stats: extra.stats || statsFor(kind, clean),
@@ -71,12 +75,45 @@ export function localGenerate(scriptText, options = {}) {
   for (const m of uniqueMatches(text, PLACE_HINTS).slice(0, 4)) add(m, 'place');
   for (const m of uniqueMatches(text, FACTION_HINTS).slice(0, 3)) add(m, 'faction');
   for (const m of uniqueMatches(text, ARTIFACT_HINTS).slice(0, 3)) add(m, 'artifact');
-  if (cards.length < 5) {
+  for (const m of uniqueMatches(text, WORK_TITLE).slice(0, 3)) add(m, 'concept', { tags: ['典籍'] });
+  // 年号：历史脚本几乎一定会出现，做成"时代"卡，比空泛的概念卡有信息量
+  for (const m of uniqueMatches(text, ERA_NAME).slice(0, 3)) {
+    if (!cards.some((c) => c.name === m)) add(m, 'concept', { subtitle: '年号', tags: ['纪年'], summary: `${m}年间，${summarize(m, 'concept', text)}` });
+  }
+  if (cards.length < 4) {
+    // 还是太少：用年份做一张时间坐标卡，避免"两点成线"的干瘪分镜
+    const y = uniqueMatches(text, YEAR)[0];
+    if (y) add(y.replace(/\s/g, ''), 'concept', { subtitle: '时间坐标', tags: ['纪年'] });
+  }
+  // 脚本里的短句就是天然的"事件节点"：优先补这一层，比抽象概念更有画面
+  if (cards.length < 7) {
+    const names = cards.map((c) => c.name).sort((a, b) => b.length - a.length);
+    for (const line of lines) {
+      if (cards.length >= 7) break;
+      const clauses = line
+        .replace(/^[0-9.、#\-\s]+/, '')
+        .split(/[，。；：:！？]/)
+        .map((x) => x.trim())
+        .filter((x) => x.length >= 4 && x.length <= 22);
+      for (const raw of clauses) {
+        if (cards.length >= 7) break;
+        // 去掉已知卡名，剩下的才是"新的情节信息"（"李白奉诏入京" → "奉诏入京"）
+        let seg = raw;
+        for (const n of names) seg = seg.split(n).join('');
+        seg = seg.replace(/^(于是|然后|后来|当时|此后|终于|遂|乃|而|则)/, '').trim();
+        if (seg.length < 4) continue;
+        seg = shorten(seg);
+        if (cards.some((c) => c.name === seg)) continue;
+        add(seg, 'event', { subtitle: '剧情节点', tags: ['情节'] });
+      }
+    }
+  }
+  if (cards.length < 4) {
     // 从短句里补标题式卡片
     for (const line of lines.slice(0, 8)) {
       const seg = line.replace(/^[0-9.、\s]+/, '').split(/[，。；：:]/)[0];
       if (seg && seg.length >= 2 && seg.length <= 10) add(seg, 'concept', { summary: line.slice(0, 32) });
-      if (cards.length >= 6) break;
+      if (cards.length >= 4) break;
     }
   }
   if (cards.length === 0) add(title.slice(0, 8), 'concept');
@@ -129,6 +166,14 @@ export function localGenerate(scriptText, options = {}) {
       beats,
     },
   };
+}
+
+/** 把长分句压成卡名（10 字以内，优先在介词/连词处断开） */
+function shorten(raw) {
+  if (raw.length <= 10) return raw;
+  const cut = raw.search(/[中于后时后乃遂则而]/);
+  if (cut >= 4 && cut <= 9) return raw.slice(0, cut);
+  return raw.slice(0, 9) + '事';
 }
 
 function uniqueMatches(text, re) {

@@ -284,7 +284,10 @@ export function compileTimeline(project: Project): CompiledTimeline {
     focusId = id;
     if (id) {
       parkedIds.length = 0;
-      onStage.filter((x) => x !== id && !stackIds.has(x)).forEach((x) => parkedIds.push(x));
+      // 悬空的入场卡（还没落位成功）不要拖进停靠区，否则会从画面里飞出去
+      onStage
+        .filter((x) => x !== id && !stackIds.has(x) && !asideIds.has(x))
+        .forEach((x) => parkedIds.push(x));
     }
     if (id) {
       const track = tracks.get(id);
@@ -335,16 +338,25 @@ export function compileTimeline(project: Project): CompiledTimeline {
         if (!onStage.includes(id)) onStage.push(id);
         const track = tracks.get(id)!;
         const pose: CardPose = beat.pose ?? 'enter';
+        // 入场目标位一律以"不含自身停靠/叠放状态"的槽位为准，否则会从屏幕外飞入
+        const slotTarget = (() => {
+          const idx = onStage.indexOf(id);
+          const slots = computeSlots(layout, onStage.length, spacing);
+          const slot = slots[idx] ?? { x: 0, z: 0, rot: 0 };
+          const ov = moveOverrides.get(id);
+          return slotVars(ov ? ov.x : slot.x, ov ? ov.z : slot.z, ov?.rot !== undefined ? (ov.rot * Math.PI) / 180 : slot.rot, cardScale);
+        })();
         if (isNew) {
-          // 入场
-          const target = targets().get(id) ?? slotVars(0, 0, 0, cardScale);
+          const target = slotTarget;
           if (pose === 'slam') {
             pushKey(track, s, { ...target, y: 7.5, s: target.s * 1.55, o: 0, glow: 1.2, ry: target.ry + 0.7 }, 'linear');
             pushKey(track, s + 0.78, { ...target, glow: 0.35 }, 'back');
             pushKey(track, s + 1.6, { ...target, glow: 0.12 }, 'smooth');
           } else {
+            // 从画面外侧滑入（距离按卡牌所在侧决定，避免从镜头背后飞过）
             const fromLeft = onStage.length % 2 === 0;
-            pushKey(track, s, { ...target, x: target.x + (fromLeft ? -5 : 5), z: target.z + 1.6, o: 0, s: target.s * 0.9 }, 'linear');
+            const enterFrom = target.x + (target.x >= 0 ? 1 : -1) * 5.5 * (fromLeft ? 1 : 1);
+            pushKey(track, s, { ...target, x: enterFrom, z: target.z + 1.2, o: 0, s: target.s * 0.92 }, 'linear');
             pushKey(track, s + 0.85, { ...target, glow: 0.18 }, 'smooth');
           }
         }

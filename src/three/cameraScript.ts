@@ -124,8 +124,8 @@ function shot(layout: LayoutId, count: number, spacing: number, opts: FitOptions
  */
 export const FOCUS_CARD = { x: -0.62, y: 1.5, z: 2.35, s: 1.3 };
 export const FOCUS_POSE: CamPose = {
-  px: 0.55, py: 2.62, pz: 8.35,
-  tx: 0.55, ty: 1.52, tz: 2.3,
+  px: 0.58, py: 2.95, pz: 9.55,
+  tx: 0.58, ty: 1.46, tz: 2.3,
   fov: 32,
 };
 
@@ -244,6 +244,9 @@ export function buildCameraKeys({ beats, layout, countAt, spacing, baseCamera }:
           push(start + 0.32, FOCUS_POSE, 'smooth');
           // 讲解期间机位必须"锁死"，否则会在 8 秒里缓缓漂走
           push(Math.max(start + 0.9, beats[i].end - 0.2), FOCUS_POSE, 'linear');
+          // 讲完拉回全景：否则下一幕会从特写里慢慢爬出来，中间几秒画面是"半张卡"
+          const back = poseFor(cur, layoutNow, Math.max(count, 3), spacing);
+          push(beats[i].end + 0.55, back, 'smooth');
         } else {
           const cam = beat.camera ?? (beat.pose === 'slam' ? 'hero' : beat.pose === 'stack' ? 'duel' : cur);
           push(start + 0.3, poseFor(cam, layoutNow, Math.max(count, 2), spacing));
@@ -252,6 +255,10 @@ export function buildCameraKeys({ beats, layout, countAt, spacing, baseCamera }:
         break;
       case 'effect':
         push(start + 0.45, poseFor(cur, layoutNow, Math.max(count, 3), spacing));
+        break;
+      case 'caption':
+        // 旁白幕也回一次全景，避免镜头在讲解特写里"卡住"
+        push(start + 0.6, poseFor(cur, layoutNow, Math.max(count, 3), spacing));
         break;
       case 'outro':
         push(start + 1.3, wideFor(layoutNow, Math.max(count, 3), spacing));

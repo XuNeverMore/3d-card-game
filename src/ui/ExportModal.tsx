@@ -20,6 +20,7 @@ export function ExportModal({ onClose }: Props) {
   const [recording, setRecording] = useState(false);
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
+  const restore = useRef<{ ui: typeof ui; mode: 'compose' | 'present' } | null>(null);
 
   const startRecording = useCallback(async () => {
     const canvas = document.querySelector('.canvas-wrap canvas') as HTMLCanvasElement | null;
@@ -27,7 +28,9 @@ export function ExportModal({ onClose }: Props) {
     const s = useStudio.getState();
     if (!s.timeline) return;
 
-    // 隐藏 UI，让画面纯净
+    // 记下当前界面状态，录完还原
+    restore.current = { ui: { ...s.ui }, mode: s.mode };
+    // 隐藏 UI，让画面纯净（3D 视口会扩展到整屏）
     setUi({ inspector: false, timeline: false, captions: true });
     useStudio.getState().setMode('present');
     s.setRecording(true);
@@ -53,6 +56,10 @@ export function ExportModal({ onClose }: Props) {
       downloadBlob(blob, `${project?.deck.title || 'stagecraft'}-${Date.now()}.${ext}`);
       useStudio.getState().setRecording(false);
       setRecording(false);
+      if (restore.current) {
+        setUi(restore.current.ui);
+        useStudio.getState().setMode(restore.current.mode);
+      }
       toast('录制完成，已开始下载', 'ok');
     };
     recorder.current = rec;
@@ -76,6 +83,10 @@ export function ExportModal({ onClose }: Props) {
     recorder.current?.stop();
     useStudio.getState().setRecording(false);
     setRecording(false);
+    if (restore.current) {
+      setUi(restore.current.ui);
+      useStudio.getState().setMode(restore.current.mode);
+    }
   };
 
   useEffect(() => () => {
@@ -84,6 +95,16 @@ export function ExportModal({ onClose }: Props) {
 
   if (!project) return null;
   const editList = buildEditList(project);
+
+  // 录制中：隐藏整个弹窗，只留一个悬浮的停止键（否则弹窗会被录进画面）
+  if (recording) {
+    return (
+      <div style={{ position: 'fixed', right: 22, bottom: 22, zIndex: 400, display: 'flex', gap: 8, alignItems: 'center' }}>
+        <span className="badge warn">录制中 · 请保持本标签页在前台</span>
+        <button className="btn danger" onClick={stopRecording}>■ 停止并保存</button>
+      </div>
+    );
+  }
 
   return (
     <div className="overlay" onClick={onClose}>
