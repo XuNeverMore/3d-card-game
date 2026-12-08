@@ -7,6 +7,7 @@ import { SceneContents } from './Scene';
 import { frameBus } from './bus';
 import { type FrameState } from '../core/timeline';
 import { ASPECT_META } from '../core/schema';
+import { toast } from '../ui/toast';
 
 /**
  * 舞台视口：
@@ -236,6 +237,11 @@ const StageCanvas = memo(function StageCanvas() {
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping;
         gl.toneMappingExposure = 1.05;
+        // WebGL 上下文丢失（切显卡、驱动崩溃、显存不足）时提示用户，而不是白屏
+        gl.domElement.addEventListener('webglcontextlost', (e) => {
+          e.preventDefault();
+          toast('图形上下文丢失：请刷新页面继续创作（项目已存本地草稿）', 'error');
+        });
       }}
     >
       <SceneContents />
