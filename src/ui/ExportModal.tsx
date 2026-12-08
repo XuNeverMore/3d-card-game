@@ -47,7 +47,7 @@ export function ExportModal({ onClose }: Props) {
     seek(0);
 
     const stream = canvas.captureStream(fps);
-    const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4']
+    const mime = ['video/mp4;codecs=avc1.42E01E', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4']
       .find((m) => MediaRecorder.isTypeSupported(m)) ?? 'video/webm';
     const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate * 1_000_000 });
     chunks.current = [];
