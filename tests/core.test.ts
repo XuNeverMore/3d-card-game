@@ -1,0 +1,345 @@
+import { describe, expect, it } from 'vitest';
+import { parseProject, extractJson, normalizeId, clampDuration } from '../src/core/validate';
+import { compileTimeline } from '../src/core/timeline';
+import { focusPose } from '../src/three/cameraScript';
+import { computeSlots } from '../src/core/layout';
+import { buildEditList } from '../src/core/editlist';
+import { sampleCamera, buildCameraKeys } from '../src/three/cameraScript';
+import { localGenerate } from '../server/local-generator.mjs';
+
+const fixture = () => ({
+  deck: {
+    title: '测试牌组',
+    cards: [
+      { id: 'a', kind: 'person', name: '甲', summary: '甲的一句话', details: '甲的详细简介。' },
+      { id: 'b', kind: 'person', name: '乙' },
+      { id: 'c', kind: 'event', name: '丙' },
+    ],
+    stage: { layout: 'arc', camera: 'chronicle', weather: 'rain', terrain: 'river', timeOfDay: 'night', palette: 'ember' },
+  },
+  script: {
+    title: '测试',
+    beats: [
+      { type: 'prologue', title: '开场', duration: 4 },
+      { type: 'scene', weather: 'storm', duration: 2 },
+      { type: 'card', cardId: 'a', pose: 'focus', detail: true, duration: 6, caption: '字幕一' },
+      { type: 'card', cardId: 'b', pose: 'enter', duration: 4 },
+      { type: 'effect', effect: 'fire', target: 'b', duration: 4 },
+      { type: 'layout', preset: 'twin', duration: 2 },
+      { type: 'caption', text: '旁白', duration: 3 },
+      { type: 'outro', title: '结束', duration: 5 },
+    ],
+  },
+});
+
+describe('校验', () => {
+  it('接受合法项目并补齐字段', () => {
+    const res = parseProject(fixture());
+    expect(res.ok).toBe(true);
+    expect(res.project!.deck.cards.length).toBe(3);
+    expect(res.project!.script.beats.every((b) => b.id)).toBe(true);
+    expect(res.project!.deck.stage.layout).toBe('arc');
+  });
+
+  it('容忍 agent 的代码块包裹与冗余说明', () => {
+    const text = `好的，这是结果：\n\`\`\`json\n${JSON.stringify(fixture())}\n\`\`\`\n希望满意。`;
+    const json = extractJson(text);
+    expect(json).toBeTruthy();
+    const res = parseProject(json);
+    expect(res.ok).toBe(true);
+  });
+
+  it('拒绝缺少剧本的项目', () => {
+    const res = parseProject({ deck: { title: 'x', cards: [{ name: 'y' }] } });
+    expect(res.ok).toBe(false);
+    expect(res.issues.length).toBeGreaterThan(0);
+  });
+
+  it('把引用不存在的卡牌降级为字幕而不是崩溃', () => {
+    const f = fixture();
+    (f.script.beats[2] as { cardId: string }).cardId = 'ghost';
+    const res = parseProject(f);
+    expect(res.ok).toBe(true);
+    const beat = res.project!.script.beats[2];
+    expect(beat.type).toBe('caption');
+  });
+
+  it('时长被夹到 0.3~60 秒', () => {
+    expect(clampDuration(0)).toBe(0.3);
+    expect(clampDuration(999)).toBe(60);
+    expect(clampDuration(Number.NaN)).toBe(3);
+  });
+
+  it('ID 规范化', () => {
+    expect(normalizeId('  Cao Cao ', 'x')).toBe('cao-cao');
+    expect(normalizeId('曹', 'fallback')).toBe('fallback');
+  });
+});
+
+describe('布局', () => {
+  it('各种布局都能给出与数量一致的槽位', () => {
+    for (const layout of ['arc', 'line', 'circle', 'twin', 'scatter'] as const) {
+      const slots = computeSlots(layout, 7, 1);
+      expect(slots.length).toBe(7);
+      for (const s of slots) {
+        expect(Number.isFinite(s.x)).toBe(true);
+        expect(Number.isFinite(s.z)).toBe(true);
+      }
+    }
+  });
+
+  it('scatter 是确定性的', () => {
+    expect(computeSlots('scatter', 5)).toEqual(computeSlots('scatter', 5));
+  });
+});
+
+describe('时间轴', () => {
+  const res = parseProject(fixture());
+  const project = res.project!;
+  const tl = compileTimeline(project);
+
+  it('总时长等于各幕之和', () => {
+    expect(tl.duration).toBeCloseTo(4 + 2 + 6 + 4 + 4 + 2 + 3 + 5, 5);
+    expect(tl.beats.length).toBe(8);
+  });
+
+  it('同一时刻的状态是纯函数（可复现）', () => {
+    const a = tl.stateAt(7.3);
+    const b = tl.stateAt(7.3);
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+  });
+
+  it('未登场的卡不出现，登场后出现', () => {
+    const early = tl.stateAt(0.5);
+    expect(early.cards.length).toBe(0);
+    const mid = tl.stateAt(12);
+    expect(mid.cards.length).toBeGreaterThan(0);
+  });
+
+  it('焦点幕会给出讲解卡与面板进度', () => {
+    const st = tl.stateAt(7.5);
+    expect(st.focus.cardId).toBe('a');
+    expect(st.focus.progress).toBeGreaterThan(0.5);
+    expect(st.focus.panel).toBeGreaterThan(0.3);
+  });
+
+  it('场景天气随时间轴切换', () => {
+    expect(tl.stateAt(1).weather).toBe('rain');
+    expect(tl.stateAt(5).weather).toBe('storm');
+  });
+
+  it('特效有淡入淡出包络', () => {
+    const st = tl.stateAt(19);
+    const fire = st.effects.find((e) => e.effect === 'fire');
+    expect(fire).toBeTruthy();
+    expect(fire!.strength).toBeGreaterThan(0);
+  });
+
+  it('每个时刻的机位都是有限数值', () => {
+    for (let t = 0; t <= tl.duration; t += 0.7) {
+      const c = tl.stateAt(t).camera;
+      for (const v of Object.values(c)) expect(Number.isFinite(v)).toBe(true);
+    }
+  });
+});
+
+describe('机位', () => {
+  it('关键帧按时间有序，采样连续', () => {
+    const keys = buildCameraKeys({
+      beats: [
+        { beat: { id: '1', type: 'prologue', title: 't', duration: 4 }, start: 0, end: 4 },
+        { beat: { id: '2', type: 'card', cardId: 'a', pose: 'focus', duration: 6 }, start: 4, end: 10 },
+      ],
+      layout: 'arc',
+      countAt: (i) => i,
+      spacing: 1,
+      baseCamera: 'chronicle',
+    });
+    expect(keys.length).toBeGreaterThan(1);
+    for (let i = 1; i < keys.length; i++) expect(keys[i].t).toBeGreaterThanOrEqual(keys[i - 1].t);
+    const a = sampleCamera(keys, 3.9);
+    const b = sampleCamera(keys, 4.6);
+    expect(Math.abs(a.px - b.px)).toBeLessThan(4);
+  });
+});
+
+describe('剪辑清单', () => {
+  it('生成 SRT 与分镜表', () => {
+    const project = parseProject(fixture()).project!;
+    const list = buildEditList(project);
+    expect(list.beats.length).toBe(8);
+    expect(list.srt).toContain('-->');
+    expect(list.text).toContain('分镜');
+    expect(list.duration).toBeCloseTo(30, 3);
+  });
+});
+
+describe('离线规则拆解器', () => {
+  it('能从中文脚本里抽出人物卡与合法结构', () => {
+    const script = '建安十三年，曹操率军南下。周瑜与黄盖在赤壁以火攻大破曹军。长江之上大雾弥漫，东南风起。';
+    const payload = localGenerate(script);
+    expect(payload.deck.cards.length).toBeGreaterThan(2);
+    const names = payload.deck.cards.map((c: { name: string }) => c.name);
+    expect(names).toContain('曹操');
+    const res = parseProject(payload);
+    expect(res.ok).toBe(true);
+    expect(res.project!.script.beats.length).toBeGreaterThan(5);
+    expect(res.project!.deck.cards.every((c) => c.details)).toBe(true);
+  });
+
+  it('空脚本也能产出可播的占位项目', () => {
+    const res = parseProject(localGenerate(''));
+    expect(res.ok).toBe(true);
+  });
+});
+
+describe('回归：布局与关键帧（曾经踩过的坑）', () => {
+  const project = parseProject(fixture()).project!;
+  const tl = compileTimeline(project);
+
+  it('布局位置真的写进了目标（曾经 targets() 忘记 set，全部塌到原点）', () => {
+    const st = tl.stateAt(tl.duration - 0.5);
+    const xs = new Set(st.cards.map((c) => c.x.toFixed(2)));
+    const zs = new Set(st.cards.map((c) => c.z.toFixed(2)));
+    expect(xs.size + zs.size).toBeGreaterThan(2);
+    expect(st.cards.some((c) => Math.abs(c.x) > 0.5 || Math.abs(c.z) > 0.5)).toBe(true);
+  });
+
+  it('关键帧始终按时间有序（曾经乱序导致插值失效）', () => {
+    for (let t = 0; t < tl.duration; t += 0.25) {
+      const a = tl.stateAt(t);
+      const b = tl.stateAt(t + 0.25);
+      for (const card of a.cards) {
+        const next = b.cards.find((c) => c.cardId === card.cardId);
+        if (!next) continue;
+        // 相邻 0.25 秒的位移不应该出现瞬移（> 6 米）
+        expect(Math.hypot(next.x - card.x, next.z - card.z)).toBeLessThan(6);
+      }
+    }
+  });
+
+  it('讲解幕的机位是锁定的（8 秒里不应该漂移）', () => {
+    const focusBeat = tl.beats.find((b) => b.beat.type === 'card' && (b.beat as { detail?: boolean }).detail)!;
+    const a = tl.stateAt(focusBeat.start + 1.6).camera;
+    const b = tl.stateAt(focusBeat.start + 5.6).camera;
+    expect(Math.abs(a.px - b.px)).toBeLessThan(0.05);
+    expect(Math.abs(a.py - b.py)).toBeLessThan(0.05);
+  });
+
+  it('自动取景能把整排卡装进画面（水平不越界）', () => {
+    const cam = tl.stateAt(tl.duration - 0.4).camera;
+    expect(Number.isFinite(cam.px) && Number.isFinite(cam.py) && Number.isFinite(cam.pz)).toBe(true);
+    expect(cam.pz).toBeGreaterThan(2);
+  });
+});
+
+describe('离线拆解器（无 agent 时的保底路径）', () => {
+  it('从一段中文脚本里抽出足够多的卡，且不重复', async () => {
+    const { localGenerate } = await import('../server/local-generator.mjs');
+    const out = localGenerate(
+      '李白入长安。天宝元年，李白奉诏入京，供奉翰林。天宝三载，赐金放还。安史之乱中入永王李璘幕府，兵败流放夜郎。途中遇赦，作《早发白帝城》。',
+      '李白',
+    );
+    const names = out.deck.cards.map((c: { name: string }) => c.name);
+    expect(names.length).toBeGreaterThanOrEqual(5);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names[0]).toBe('李白');
+  });
+
+  it('生成的分镜引用的卡全都存在，且能通过校验', async () => {
+    const { localGenerate } = await import('../server/local-generator.mjs');
+    const out = localGenerate('郑和七下西洋。永乐三年，宝船从刘家港出发，抵达满剌加。宣德年后海禁。');
+    const ids = new Set(out.deck.cards.map((c: { id: string }) => c.id));
+    for (const b of out.script.beats) {
+      if (b.cardId) expect(ids.has(b.cardId)).toBe(true);
+    }
+    const res = parseProject({ schemaVersion: 1, id: 'p-local', title: 't', deck: out.deck, script: out.script });
+    expect(res.ok).toBe(true);
+  });
+});
+
+describe('画幅（16:9 / 9:16 / 4:5 / 1:1）', () => {
+  const base = () => parseProject(fixture()).project!;
+
+  it('每种画幅下面板与卡牌都不互相顶到（讲解位竖直方向分离）', async () => {
+    const land = focusPose(16 / 9);
+    const port = focusPose(9 / 16);
+    // 横屏：视线高于卡片，卡片在画面上方 → 面板可以放在右侧
+    expect(land.ty).toBeLessThan(land.py);
+    // 竖屏：目标点下移，卡片落在画面上半部，下半部留给文字
+    expect(port.ty).toBeLessThan(port.py - 0.5);
+    expect(port.pz).toBeGreaterThan(land.pz);
+  });
+
+  it('竖屏讲解位：卡牌在画面上半部、且比横屏更大', () => {
+    const landscape = focusPose(16 / 9);
+    const portrait = focusPose(9 / 16);
+    expect(portrait.pz).toBeGreaterThan(landscape.pz); // 竖屏要退得更远
+    expect(portrait.ty).toBeLessThan(portrait.py); // 视线朝下，卡片落在上方
+  });
+
+  it('四种画幅都能编译出有限、稳定的机位', () => {
+    for (const aspect of ['16:9', '9:16', '4:5', '1:1'] as const) {
+      const project = base();
+      project.deck.stage.aspect = aspect;
+      const tl = compileTimeline(project);
+      for (let k = 0; k <= 12; k++) {
+        const st = tl.stateAt((tl.duration * k) / 12);
+        expect(st.aspect).toBeGreaterThan(0);
+        for (const v of [st.camera.px, st.camera.py, st.camera.pz, st.camera.tx, st.camera.ty, st.camera.tz]) {
+          expect(Number.isFinite(v)).toBe(true);
+        }
+        expect(st.camera.pz).toBeGreaterThan(1);
+      }
+    }
+  });
+
+  it('竖屏排布更紧凑（避免镜头被推到大老远）', async () => {
+    const { samples } = await import('../server/samples.mjs');
+    const spread = (aspect: string) => {
+      const proj = parseProject(structuredClone(samples[0].project)).project!;
+      proj.deck.stage.aspect = aspect as never;
+      const tl = compileTimeline(proj);
+      const st = tl.stateAt(tl.duration - 6);
+      const xs = st.cards.filter((c) => c.o > 0.5).map((c) => c.x);
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    expect(spread('9:16')).toBeLessThan(spread('16:9'));
+  });
+});
+
+describe('录制合成器（字幕 / 标题卡要真的进画面）', () => {
+  it('合成画布的像素包含文字（不是纯 3D 画面）', async () => {
+    const { createCanvas } = await import('@napi-rs/canvas');
+    const { FrameCompositor } = await import('../src/ui/compositor');
+    // Node 里给 compositor 一个最小的 document 替身
+    const doc = globalThis as unknown as { document?: unknown };
+    const prev = doc.document;
+    doc.document = { createElement: () => createCanvas(2, 2) };
+    try {
+      const src = createCanvas(640, 360);
+      const g = src.getContext('2d');
+      g.fillStyle = '#101010';
+      g.fillRect(0, 0, 640, 360);
+
+      const comp = new FrameCompositor(src as unknown as HTMLCanvasElement, {
+        captions: true, aspect: 16 / 9, letterbox: false,
+      });
+      const project = parseProject(fixture()).project!;
+      const tl = compileTimeline(project);
+      const st = tl.stateAt(6.5); // 讲解幕，面板应该是亮的
+      const card = project.deck.cards.find((c) => c.id === 'a') ?? null;
+      comp.draw(st, card);
+
+      const out = comp.canvas as unknown as ReturnType<typeof createCanvas>;
+      const data = out.getContext('2d').getImageData(0, 0, out.width, out.height).data;
+      let bright = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 150 && data[i + 1] > 140) bright++;
+      }
+      expect(bright).toBeGreaterThan(100); // 有文字像素，而不是一片黑
+    } finally {
+      doc.document = prev;
+    }
+  });
+});
