@@ -54,10 +54,10 @@ export interface TimeLight {
 }
 
 export const TIME_LIGHT: Record<TimeOfDay, TimeLight> = {
-  dawn: { intensity: 3.0, color: '#ffd2a0', sky: 0.9, fogDensity: 0.0125, sun: [-7.5, 6.4, 5.2], rim: 1.15, fill: 0.72 },
-  day: { intensity: 3.8, color: '#fff6e6', sky: 1.05, fogDensity: 0.0075, sun: [-5.5, 10.5, 4.5], rim: 1.15, fill: 0.72 },
-  dusk: { intensity: 3.2, color: '#ffc493', sky: 0.82, fogDensity: 0.012, sun: [-8.5, 4.6, -2.6], rim: 1.15, fill: 0.72 },
-  night: { intensity: 1.2, color: '#aec2ec', sky: 0.45, fogDensity: 0.02, sun: [5.5, 7, -6], rim: 1.5, fill: 0.35 },
+  dawn: { intensity: 3.2, color: '#ffd2a0', sky: 0.95, fogDensity: 0.009, sun: [-7.5, 6.4, 5.2], rim: 1.15, fill: 0.78 },
+  day: { intensity: 4.0, color: '#fff6e6', sky: 1.1, fogDensity: 0.0055, sun: [-5.5, 10.5, 4.5], rim: 1.15, fill: 0.78 },
+  dusk: { intensity: 3.5, color: '#ffc493', sky: 0.88, fogDensity: 0.009, sun: [-8.5, 4.6, -2.6], rim: 1.15, fill: 0.78 },
+  night: { intensity: 1.5, color: '#aec2ec', sky: 0.5, fogDensity: 0.015, sun: [5.5, 7, -6], rim: 1.5, fill: 0.42 },
 };
 
 /** 环境光强度（只负责「没有死黑」） */
@@ -66,10 +66,10 @@ export const SCENE_AMBIENT = 0.32;
 /** 天气对雾的加成（自然光场景里也要克制，浓雾天气同样不能把地貌糊死） */
 export const WEATHER_FOG: Record<string, number> = {
   clear: 0,
-  rain: 0.024,
-  storm: 0.034,
-  snow: 0.03,
-  fog: 0.05,
-  sand: 0.042,
-  embers: 0.014,
+  rain: 0.018,
+  storm: 0.026,
+  snow: 0.022,
+  fog: 0.036,
+  sand: 0.032,
+  embers: 0.01,
 };

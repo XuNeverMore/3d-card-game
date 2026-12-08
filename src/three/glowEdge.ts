@@ -49,12 +49,17 @@ function rgb(hex: string): [number, number, number] {
 /**
  * 画一张「卡牌轮廓 + 向外荧光边带」的贴图（卡面范围内与贴图边缘都完全透明）。
  * 返回前会把像素直接写进画布，调用方不需要再合成。
+ *
+ * 当 `flowPhase` 在 [0,1] 之间给出时，会在轮廓上叠加一段随相位移动的亮带——
+ * 这就是「边缘流光」：一道光沿卡牌圆角矩形的周边一圈一圈地流动，而不会
+ * 铺成一块死气沉沉的背光方块。
  */
 export function drawGlowEdge(
   ctx: CanvasRenderingContext2D,
   color: string,
   cardTexW = 512,
   cornerRatio = CARD_CORNER_RATIO,
+  flowPhase?: number,
 ): void {
   const { w, h, pad, cardW, cardH } = glowCanvasSize(cardTexW);
   const image = ctx.createImageData(w, h);
@@ -67,10 +72,14 @@ export function drawGlowEdge(
   const sigma = band * 0.42;             // 高斯衰减尺度
   const cx = w / 2;
   const cy = h / 2;
+  // 流光：相位 0~1 映射到圆周角 -PI~PI，亮带半宽约 0.75 弧度
+  const flow = flowPhase != null ? ((flowPhase % 1 + 1) % 1) * 2 * Math.PI - Math.PI : null;
 
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      const d = roundedRectDistance(x + 0.5 - cx, y + 0.5 - cy, hw, hh, r);
+      const dx = x + 0.5 - cx;
+      const dy = y + 0.5 - cy;
+      const d = roundedRectDistance(dx, dy, hw, hh, r);
       const i = (y * w + x) * 4;
       if (d <= 0) continue; // 卡面范围内不画（否则就是「铺满整张卡的背光」）
       // 到贴图边缘的距离：保证最外圈 alpha = 0，不出现硬边方框
@@ -78,7 +87,16 @@ export function drawGlowEdge(
       if (edgeFade <= 0) continue;
       // 高斯光晕 + 贴边的一道亮芯
       const halo = Math.exp(-((d / sigma) ** 2)) * 0.55;
-      const core = Math.exp(-((d / (band * 0.16)) ** 2)) * 0.95;
+      const coreBase = Math.exp(-((d / (band * 0.16)) ** 2)) * 0.95;
+      let core = coreBase;
+      // 流光亮段：只在轮廓外侧（d>0）且贴近边缘的地方才生效，沿圆周角扫过
+      if (flow != null && d < band * 0.9) {
+        const angle = Math.atan2(dy, dx); // -PI ~ PI
+        let diff = angle - flow;
+        diff = ((diff + Math.PI) % (2 * Math.PI)) - Math.PI; // 规整到 -PI ~ PI
+        const sweep = Math.exp(-(diff * diff) / (2 * 0.75 * 0.75)); // 亮段，中心最亮
+        core = Math.min(1, coreBase * (1 + sweep * 1.6));
+      }
       const a = Math.min(1, (halo + core) * edgeFade);
       if (a <= 0.002) continue;
       // 亮芯偏白，外圈是荧光色
@@ -93,12 +111,17 @@ export function drawGlowEdge(
 }
 
 /** 生成一张可直接给 THREE.CanvasTexture 用的辉光画布（浏览器环境） */
-export function makeGlowCanvas(color: string, cardTexW = 512, cornerRatio = CARD_CORNER_RATIO): HTMLCanvasElement {
+export function makeGlowCanvas(
+  color: string,
+  cardTexW = 512,
+  cornerRatio = CARD_CORNER_RATIO,
+  flowPhase?: number,
+): HTMLCanvasElement {
   const { w, h } = glowCanvasSize(cardTexW);
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
-  if (ctx) drawGlowEdge(ctx, color, cardTexW, cornerRatio);
+  if (ctx) drawGlowEdge(ctx, color, cardTexW, cornerRatio, flowPhase);
   return canvas;
 }

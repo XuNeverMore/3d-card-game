@@ -151,12 +151,22 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   // 荧光边缘贴图：按调色板的辉光色重新生成，圆角与卡面一致
-  const glowTex = useMemo(() => {
-    const tex = new THREE.CanvasTexture(makeGlowCanvas(PALETTE_META[palette]?.glow ?? '#ffd37a', 512, CARD_CORNER_RATIO));
+  // 流光时会把 glowTex.current.image 换成带“流动亮段”的画布，纹理对象本身保持稳定
+  const glowTex = useRef<THREE.CanvasTexture>(null);
+  const baseGlow = useRef<HTMLCanvasElement>(null);
+  const flowTime = useRef(0);
+  const lastFlowMs = useRef(0);
+  useEffect(() => {
+    const base = makeGlowCanvas(PALETTE_META[palette]?.glow ?? '#ffd37a', 512, CARD_CORNER_RATIO);
+    const tex = new THREE.CanvasTexture(base);
     tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
+    glowTex.current = tex;
+    baseGlow.current = base;
+    return () => tex.dispose();
   }, [palette]);
-  useEffect(() => () => glowTex.dispose(), [glowTex]);
+  useEffect(() => () => {
+    if (glowTex.current) glowTex.current.dispose();
+  }, []);
 
   // 每帧读取时间轴状态，不使用 React 状态驱动（保证平滑）
   useFrame((_, dt) => {
@@ -229,6 +239,12 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
       g.position.y += (hoverLift + selectLift) * s;
     }
 
+    // 讲解/放大展示时：轻微上下浮动 + 微幅缩放呼吸，让卡片“活”起来，不至于像贴墙一样静止
+    const floatY = focusPose ? Math.sin(performance.now() / 750) * 0.035 : 0;
+    const pulse = focusPose ? 1 + Math.sin(performance.now() / 900) * 0.006 : 1;
+    g.position.y += floatY;
+    g.scale.setScalar(s * pulse);
+
     const front = mats[4] as THREE.MeshStandardMaterial;
     const glow = view.glow + ((want?.glow ?? view.glow) - view.glow) * k;
     // 只在悬停/选中时给一点点自发光（提亮但不发灰）。
@@ -259,6 +275,29 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
       // 贴图中间留白 14% 给卡牌本体，所以平面要比卡牌略大，边缘才会落在卡外
       const breathe = 1 + Math.sin(performance.now() / 1100) * 0.008 + gm.opacity * 0.015;
       glowRef.current.scale.set(breathe, breathe, 1);
+
+      // 边缘流光：讲解/放大展示时，让荧光边上的一道亮段沿卡牌周边流动；
+      // 闲置时恢复成静态的底色辉光，避免一直重绘贴图浪费性能
+      const wantFlow = Boolean(want) || hovered || selected;
+      if (wantFlow && glowTex.current && baseGlow.current) {
+        flowTime.current += dt;
+        const now = performance.now();
+        if (now - lastFlowMs.current > 30) { // 限制 ~30fps 重绘，只在需要时流动
+          const phase = want ? ((flowTime.current * 0.35) % 1) : 0;
+          const canvas = makeGlowCanvas(
+            PALETTE_META[palette]?.glow ?? '#ffd37a',
+            512,
+            CARD_CORNER_RATIO,
+            phase,
+          );
+          glowTex.current.image = canvas;
+          glowTex.current.needsUpdate = true;
+          lastFlowMs.current = now;
+        }
+      } else if (!wantFlow && glowTex.current && baseGlow.current && glowTex.current.image !== baseGlow.current) {
+        glowTex.current.image = baseGlow.current;
+        glowTex.current.needsUpdate = true;
+      }
     }
   });
 
@@ -296,7 +335,7 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
       <mesh ref={glowRef} position={[0, 0, THICK * 0.8]} renderOrder={1}>
         <planeGeometry args={[W * (1 + GLOW_BAND * 2), H * (1 + GLOW_BAND * 2)]} />
         <meshBasicMaterial
-          map={glowTex}
+          map={glowTex.current}
           transparent
           opacity={0}
           depthWrite={false}

@@ -142,7 +142,29 @@ export function StageView() {
 
 function FocusPanel({ card, progress, readonly, portrait }: { card: import('../core/schema').Card; progress: number; readonly?: boolean; portrait?: boolean }) {
   const [expanded, setExpanded] = useState(false);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const scrollRaf = useRef(0);
   // 竖屏时文字必须落到卡牌下方，否则会盖住刚放大的那张卡
+  // 放大展示时，人物介绍过长则自动向下滚动，录制视频能把完整简介展示给观众
+  useEffect(() => {
+    const body = detailsRef.current;
+    if (!body) return;
+    const textLen = (card.details || card.summary || "").length;
+    if (textLen < 50) return;
+    const durMs = Math.min(9000, Math.max(4000, textLen * 20));
+    body.scrollTop = 0;
+    const end = Math.max(0, body.scrollHeight - body.clientHeight);
+    const t0 = performance.now();
+    let running = true;
+    const animate = () => {
+      if (!running) return;
+      const u = Math.min(1, (performance.now() - t0) / durMs);
+      body.scrollTop = end * u;
+      if (u < 1) scrollRaf.current = requestAnimationFrame(animate);
+    };
+    scrollRaf.current = requestAnimationFrame(animate);
+    return () => { running = false; };
+  }, [card.id, card.details, card.summary]);
   const placement = portrait
     ? { left: '8%', right: '8%', bottom: '15%', top: 'auto', maxWidth: 'none', transform: `translateY(${(1 - progress) * 18}px)` }
     : { left: 'auto', right: '6%', top: '50%', bottom: 'auto', maxWidth: 380, transform: `translate(0, -50%) translateY(${(1 - progress) * 24}px)` };
@@ -167,9 +189,9 @@ function FocusPanel({ card, progress, readonly, portrait }: { card: import('../c
           <div style={{ fontSize: 12, color: 'var(--gold)', letterSpacing: 2, marginBottom: 12 }}>{card.subtitle}</div>
         )}
         {card.era && <div style={{ fontSize: 11, color: 'var(--text-faint)', marginBottom: 12, letterSpacing: 1 }}>{card.era}</div>}
-        <div style={{
+        <div ref={detailsRef} style={{
           fontSize: 13.5, lineHeight: 1.85, color: 'rgba(236,228,212,.88)',
-          maxHeight: expanded ? 420 : 150, overflow: 'hidden',
+          maxHeight: expanded ? 420 : 150, overflow: 'auto',
           maskImage: expanded ? 'none' : 'linear-gradient(180deg, #000 62%, transparent)',
           WebkitMaskImage: expanded ? 'none' : 'linear-gradient(180deg, #000 62%, transparent)',
           whiteSpace: 'pre-wrap',

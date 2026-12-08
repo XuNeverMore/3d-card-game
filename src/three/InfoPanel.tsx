@@ -17,6 +17,8 @@ export function InfoPanel({ portrait }: { portrait?: boolean }) {
   const [cardId, setCardId] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const rafRef = useRef(0);
+  const scrollRaf = useRef(0);
+  const bodyRef = useRef<HTMLDivElement>(null);
   // 牌库是卡牌数据的唯一真相来源，项目卡只给牌库缺项兜底
   const [, setDeckTick] = useState(0);
   useEffect(() => subscribeDeckStyles(() => setDeckTick((t) => t + 1)), []);
@@ -59,6 +61,33 @@ export function InfoPanel({ portrait }: { portrait?: boolean }) {
   }, [cardId, close]);
 
   const visible = Boolean(card) && progress > 0.01;
+
+  // 人物介绍过长时自动滚动：放映/录制时让观众能看完完整简介。
+  // 面板入场时从顶部开始，在设定时长内滚到底部，滚完后停留（可手动继续拖动）。
+  useEffect(() => {
+    if (!visible || !card) {
+      if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current);
+      return;
+    }
+    const body = bodyRef.current;
+    if (!body) return;
+    const textLen = (card.details || card.summary || '').length;
+    const durMs = Math.min(10000, Math.max(4000, textLen * 22)); // 每字约 22ms，4~10 秒
+    body.scrollTop = 0;
+    const end = Math.max(0, body.scrollHeight - body.clientHeight);
+    const t0 = performance.now();
+    const animate = () => {
+      const elapsed = performance.now() - t0;
+      const u = Math.min(1, elapsed / durMs);
+      body.scrollTop = end * u;
+      if (u < 1) scrollRaf.current = requestAnimationFrame(animate);
+      else scrollRaf.current = 0;
+    };
+    scrollRaf.current = requestAnimationFrame(animate);
+    return () => {
+      if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current);
+    };
+  }, [visible, card]);
 
   if (!visible || !card) return null;
 
@@ -103,7 +132,7 @@ export function InfoPanel({ portrait }: { portrait?: boolean }) {
 
         {card.summary && <p className="info-panel-summary">{card.summary}</p>}
 
-        <div className="info-panel-body">
+        <div className="info-panel-body" ref={bodyRef}>
           {(card.details || card.summary || '这张卡还没有写详细简介。')
             .split(/\n{1,}/)
             .filter(Boolean)
