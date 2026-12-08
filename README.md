@@ -22,7 +22,7 @@ npm run dev          # → http://localhost:5173
 
 ```bash
 npm run build && npm start   # 生产模式（单端口同时托管 API 与前端）
-npm test                     # 23 条核心测试
+npm test                     # 30 条核心测试
 ```
 
 ## 它解决什么问题
