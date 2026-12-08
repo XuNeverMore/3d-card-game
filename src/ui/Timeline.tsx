@@ -191,10 +191,20 @@ export function Timeline() {
           )}
 
           <div className="playhead" style={{ left: time * PX_PER_SEC }} />
+          {/* 播放头把手：56px 命中区（4px 的线太难抓，触摸屏尤其） */}
           <div
-            style={{ position: 'absolute', top: 0, left: time * PX_PER_SEC - 7, width: 14, height: 14, cursor: 'ew-resize', zIndex: 7 }}
+            title="拖动调整播放位置"
+            style={{
+              position: 'absolute', top: -4, left: time * PX_PER_SEC - 26, width: 52, height: 26,
+              cursor: 'ew-resize', zIndex: 8, display: 'grid', placeItems: 'end center', touchAction: 'none',
+            }}
             onPointerDown={onDragHead}
-          />
+          >
+            <span style={{
+              width: 12, height: 12, borderRadius: 3, background: 'var(--gold)',
+              transform: 'rotate(45deg)', boxShadow: '0 0 0 3px rgba(10,8,6,.7)',
+            }} />
+          </div>
         </div>
       </div>
     </div>
