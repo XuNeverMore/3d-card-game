@@ -10,22 +10,7 @@ import { EffectLayer } from './effects';
 import { frameBus, focusBus } from './bus';
 import { focusPose, FOCUS_CARD } from './cameraScript';
 import type { PaletteId, TimeOfDay } from '../core/schema';
-
-const PALETTE_LIGHT: Record<PaletteId, { key: string; fill: string; rim: string; ambient: string; fog: string }> = {
-  ink: { key: '#d8cdb8', fill: '#5b6a7a', rim: '#8fa6bd', ambient: '#4a4a4a', fog: '#3a3a3a' },
-  ember: { key: '#f0b27a', fill: '#6b3a2a', rim: '#ff8a4a', ambient: '#3a2a24', fog: '#4a2a20' },
-  jade: { key: '#cfe6dc', fill: '#31564a', rim: '#7fe0bd', ambient: '#26342f', fog: '#2a3833' },
-  gold: { key: '#ffe0a8', fill: '#5a4a2a', rim: '#ffd07a', ambient: '#3a3226', fog: '#3d3323' },
-  slate: { key: '#cdd8e6', fill: '#2f3d4e', rim: '#6fa8ff', ambient: '#282c33', fog: '#2b3038' },
-  violet: { key: '#dcccf0', fill: '#3a2f4e', rim: '#a679ff', ambient: '#2c2636', fog: '#2e2738' },
-};
-
-const TIME_LIGHT: Record<TimeOfDay, { intensity: number; color: string; ambient: number; sun: [number, number, number]; fogDensity: number }> = {
-  dawn: { intensity: 1.35, color: '#f4c99a', ambient: 0.46, sun: [-7, 5.5, 5], fogDensity: 0.030 },
-  day: { intensity: 2.1, color: '#fff4e0', ambient: 0.72, sun: [-5, 9, 4], fogDensity: 0.018 },
-  dusk: { intensity: 1.5, color: '#ffb173', ambient: 0.42, sun: [-8, 3.4, -3], fogDensity: 0.030 },
-  night: { intensity: 0.55, color: '#8fa6d0', ambient: 0.20, sun: [5, 6, -6], fogDensity: 0.042 },
-};
+import { PALETTE_LIGHT, TIME_LIGHT, SCENE_AMBIENT, WEATHER_FOG } from './lighting';
 
 /** 主场景内容（不含 Canvas 外壳） */
 export function SceneContents() {
@@ -50,7 +35,10 @@ export function SceneContents() {
   const keyLight = useRef<THREE.DirectionalLight>(null);
   const rimLight = useRef<THREE.DirectionalLight>(null);
   const hemi = useRef<THREE.HemisphereLight>(null);
-  const fogRef = useRef(new THREE.FogExp2('#3a3a3a', 0.03));
+  const fillLight = useRef<THREE.DirectionalLight>(null);
+  const fogRef = useRef(new THREE.FogExp2('#c8c4b4', 0.012));
+  // 背板颜色 = 雾色稍微压暗（远处地平线与天自然接上，浅色卡面又不会被冲掉）
+  const clearColor = useMemo(() => new THREE.Color('#cdc8b8'), []);
 
   /* ---- 地形：按需重建 ---- */
   useEffect(() => {
@@ -67,9 +55,10 @@ export function SceneContents() {
 
   useEffect(() => {
     scene.fog = fogRef.current;
-    gl.setClearColor('#070606');
+    // 背板颜色跟着雾走：天光是亮的，画面尽头不能再是纯黑
+    gl.setClearColor(clearColor);
     return () => { scene.fog = null; };
-  }, [scene, gl]);
+  }, [scene, gl, clearColor]);
 
   /* ---- 相机：线性插值追赶目标位姿 ---- */
   const camTarget = useMemo(() => ({ px: 0, py: 12, pz: 14, tx: 0, ty: 0, tz: 0, fov: 34 }), []);
@@ -120,18 +109,28 @@ export function SceneContents() {
     }
     if (rimLight.current) {
       rimLight.current.color.lerp(new THREE.Color(p.rim), Math.min(1, dt * 1.5));
-      rimLight.current.intensity += ((tod === 'night' ? 0.9 : 0.65) - rimLight.current.intensity) * Math.min(1, dt * 1.5);
+      rimLight.current.intensity += (tl.rim - rimLight.current.intensity) * Math.min(1, dt * 1.5);
+    }
+    if (fillLight.current) {
+      fillLight.current.color.lerp(new THREE.Color(p.fill), Math.min(1, dt * 1.5));
+      fillLight.current.intensity += (tl.fill - fillLight.current.intensity) * Math.min(1, dt * 1.5);
     }
     if (hemi.current) {
-      hemi.current.intensity += (tl.ambient - hemi.current.intensity) * Math.min(1, dt * 2);
-      hemi.current.color.lerp(new THREE.Color(p.fill), Math.min(1, dt * 1.5));
+      hemi.current.intensity += (tl.sky - hemi.current.intensity) * Math.min(1, dt * 2);
+      hemi.current.color.lerp(new THREE.Color(p.sky), Math.min(1, dt * 1.5));
+      hemi.current.groundColor.lerp(new THREE.Color(p.ground), Math.min(1, dt * 1.5));
     }
-    // 雾
-    const fogColor = new THREE.Color(TERRAIN_COLORS[st.terrain]?.fog ?? '#555');
-    fogColor.lerp(new THREE.Color(p.fog), 0.55);
-    const weatherFog = st.weather === 'fog' ? 0.085 : st.weather === 'storm' ? 0.055 : st.weather === 'rain' ? 0.04 : st.weather === 'sand' ? 0.07 : st.weather === 'snow' ? 0.05 : tl.fogDensity * 0.55;
+    // 雾：自然光场景里雾要薄且亮，否则沙盘会被雾吃掉
+    const fogColor = new THREE.Color(TERRAIN_COLORS[st.terrain]?.fog ?? '#c8c4b4');
+    fogColor.lerp(new THREE.Color(p.fog), 0.5);
+    const weatherFog = tl.fogDensity + (WEATHER_FOG[st.weather] ?? 0);
     fogRef.current.color.lerp(fogColor, Math.min(1, dt * 1.5));
     fogRef.current.density += (weatherFog - fogRef.current.density) * Math.min(1, dt * 1.2);
+    // 背板颜色 = 雾色（略微压暗）：远处的地平线与天空自然接上。
+    // 没有地形网格覆盖的地方（俯视角下画面上缘）就是这片“天”，
+    // 压暗一点才能让浅色的卡面与荧光边显出来。
+    clearColor.copy(fogRef.current.color).multiplyScalar(0.82);
+    gl.setClearColor(clearColor);
 
     // 相机（自由视角时交给 OrbitControls）
     // 注意：用户从 ⓘ 进入讲解时，机位用 focusPose（卡在左半边），
@@ -171,13 +170,14 @@ export function SceneContents() {
 
   return (
     <>
-      <ambientLight intensity={0.28} color="#8f8a7c" />
-      <hemisphereLight ref={hemi} args={['#6b7a8a', '#221c14', 0.5]} />
+      {/* 环境光只负责“没有死黑”，主要亮度交给天光与主光 */}
+      <ambientLight intensity={SCENE_AMBIENT} color="#efe6d6" />
+      <hemisphereLight ref={hemi} args={[PALETTE_LIGHT.ink.sky, PALETTE_LIGHT.ink.ground, TIME_LIGHT.dusk.sky]} />
       <directionalLight
         ref={keyLight}
         position={[-8, 6, -3]}
-        intensity={1.5}
-        color="#ffb173"
+        intensity={TIME_LIGHT.dusk.intensity}
+        color={TIME_LIGHT.dusk.color}
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
@@ -189,10 +189,13 @@ export function SceneContents() {
         shadow-camera-far={50}
         shadow-bias={-0.0008}
       />
-      <directionalLight ref={rimLight} position={[9, 5, 8]} intensity={0.65} color="#8fa6bd" />
+      {/* 逆光轮廓：把卡牌与山脊从背景里“抠”出来 */}
+      <directionalLight ref={rimLight} position={[9, 6.5, 8]} intensity={TIME_LIGHT.dusk.rim} color={PALETTE_LIGHT.ink.rim} />
+      {/* 冷补光：正面的阴影面不至于糊成一片 */}
+      <directionalLight ref={fillLight} position={[2, 4.5, 9]} intensity={TIME_LIGHT.dusk.fill} color={PALETTE_LIGHT.ink.fill} />
 
       <group ref={terrainGroup} />
-      <ContactShadows position={[0, 0.03, 0]} opacity={0.45} scale={26} blur={2.6} far={6} resolution={512} color="#000000" />
+      <ContactShadows position={[0, 0.03, 0]} opacity={0.34} scale={26} blur={2.6} far={6} resolution={512} color="#20242a" />
 
       {project.deck.cards.map((card) => (
         <CardMesh
@@ -235,9 +238,11 @@ export function SceneContents() {
 
       {ui.grain && (
         <EffectComposer enableNormalPass={false} multisampling={0}>
-          <Bloom intensity={0.85} luminanceThreshold={0.62} luminanceSmoothing={0.28} mipmapBlur />
-          <Vignette offset={0.28} darkness={0.78} />
-          <Noise opacity={0.045} premultiply />
+          {/* 亮部起的辉光：讲解中的卡牌与荧光边缘会因此有“发光”感 */}
+          <Bloom intensity={0.72} luminanceThreshold={0.78} luminanceSmoothing={0.3} mipmapBlur />
+          {/* 暗角收在四角，别再把中间的自然光压掉 */}
+          <Vignette offset={0.55} darkness={0.5} />
+          <Noise opacity={0.03} premultiply />
         </EffectComposer>
       )}
     </>

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { Card } from '../core/schema';
+import { PALETTE_META } from '../core/schema';
+import { CARD_ASPECT } from '../core/cardMetrics';
 import {
   getBackCanvas, getCardCanvas, loadPortrait, loadStyle,
-  subscribePortraits, subscribeStyles, TEX_W, TEX_H,
+  subscribePortraits, subscribeStyles, TEX_W,
   loadDeckStyles, resolveStyleId, resolveCardArt, subscribeDeckStyles,
 } from '../three/cardTexture';
 
@@ -26,12 +28,31 @@ export function CardViewer({ card, back, onClose }: {
   useEffect(() => subscribeDeckStyles(() => setDeckTick((t) => t + 1)), []);
   const info = resolveCardArt(card);
 
+  // 放大查看时卡牌在屏幕上最宽约 360px，再放大到 250% 就是 900 CSS px；
+  // 1024 宽的卡面贴图在这个尺度下会明显发糊。这里按「实际像素宽度 × 设备像素比」
+  // 取一个够用的绘制分辨率（2048 上限），卡面文字与金线近看依然锐利。
+  const modelW = Math.min(360, typeof window === 'undefined' ? 360 : window.innerWidth * 0.46);
+  const dpr = typeof window === 'undefined' ? 2 : Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+  const viewW = Math.min(2048, Math.max(TEX_W, Math.round(modelW * 2.5 * dpr / 128) * 128));
+  const viewH = Math.round(viewW / CARD_ASPECT);
+
   // 正反两面统一绘制：立绘 / 样式异步加载完成后重画
   useEffect(() => {
     const draw = () => {
       const source = resolveCardArt(card);
-      front.current?.getContext('2d')?.drawImage(getCardCanvas(source), 0, 0);
-      reverse.current?.getContext('2d')?.drawImage(getBackCanvas('ink', resolveStyleId(source)), 0, 0);
+      const face = front.current;
+      const back = reverse.current;
+      if (!face || !back) return;
+      const fctx = face.getContext('2d');
+      const bctx = back.getContext('2d');
+      if (!fctx || !bctx) return;
+      fctx.imageSmoothingQuality = 'high';
+      bctx.imageSmoothingQuality = 'high';
+      fctx.clearRect(0, 0, face.width, face.height);
+      bctx.clearRect(0, 0, back.width, back.height);
+      // 直接按查看画布的分辨率绘制卡面：不是把 1024 的位图拉大，而是重新画一遍
+      fctx.drawImage(getCardCanvas(source, { width: face.width }), 0, 0);
+      bctx.drawImage(getBackCanvas('ink', resolveStyleId(source), back.width), 0, 0);
     };
     draw();
     const source = resolveCardArt(card);
@@ -51,7 +72,7 @@ export function CardViewer({ card, back, onClose }: {
       draw();
     });
     return () => { offPortrait(); offStyle(); offDeck(); };
-  }, [card]);
+  }, [card, viewW, viewH]);
 
   useEffect(() => {
     const modal = dialog.current!;
@@ -104,10 +125,19 @@ export function CardViewer({ card, back, onClose }: {
             setPose((p) => ({ ...p, x: p.x + turn[0], y: p.y + turn[1] }));
           }
         }}>
-        <div className="viewer-model" style={{ transform: `scale(${pose.zoom}) rotateX(${pose.x}deg) rotateY(${pose.y}deg)` }}>
-          <canvas className="viewer-front" ref={front} width={TEX_W} height={TEX_H} aria-label={info.name} />
-          <canvas className="viewer-back" ref={reverse} width={TEX_W} height={TEX_H} aria-label="统一卡背" />
+        <div
+          className="viewer-model"
+          style={{
+            transform: `scale(${pose.zoom}) rotateX(${pose.x}deg) rotateY(${pose.y}deg)`,
+            // 荧光边缘的颜色跟随调色板的辉光色
+            ['--glow' as string]: PALETTE_META.ink.glow,
+          }}
+        >
+          <canvas className="viewer-front" ref={front} width={viewW} height={viewH} aria-label={info.name} />
+          <canvas className="viewer-back" ref={reverse} width={viewW} height={viewH} aria-label="统一卡背" />
           {['left', 'right', 'top', 'bottom'].map((side) => <i key={side} className={`viewer-edge edge-${side}`} />)}
+          {/* 荧光边缘：贴着卡牌轮廓的一圈辉光（贴在卡面上，随卡片一起旋转） */}
+          <i className="viewer-glow" aria-hidden />
         </div>
       </div>
       <section className="viewer-info" aria-label={`${info.name} 介绍`}>

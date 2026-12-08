@@ -414,13 +414,44 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 .card-viewer h2 { font: 600 20px var(--font-serif); margin: 0; }
 .card-viewer footer span { margin-right: auto; font-size: 12px; color: var(--text-dim); }
 .card-viewer output { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
-.viewer-stage { height: min(62dvh, 640px); display: grid; place-items: center; perspective: 1100px; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: radial-gradient(ellipse, #353027, #10100e 74%); }
+.viewer-stage {
+  height: min(64dvh, 660px); display: grid; place-items: center; perspective: 1400px;
+  overflow: hidden; touch-action: none; user-select: none; cursor: grab;
+  /* 暗底是为了让卡片本身发光；不再铺一块浅色/黄色方块 */
+  background: radial-gradient(ellipse at 50% 46%, #1c1a16 0%, #0c0b0a 62%, #070606 100%);
+}
 .viewer-stage:active { cursor: grabbing; }
-.viewer-model { position: relative; width: min(48vw, 35dvh, 340px); aspect-ratio: 2/3; transform-style: preserve-3d; pointer-events: none; }
-.viewer-front, .viewer-back { position: absolute; inset: 0; width: 100%; height: 100%; display: block; backface-visibility: hidden; border: 1px solid #ac9161; border-radius: 3.52%; overflow: hidden; background: #1d1914; }
+.viewer-model {
+  --glow: #7f93a8;
+  position: relative; width: min(46vw, 40dvh, 360px); aspect-ratio: 2/3;
+  transform-style: preserve-3d; pointer-events: none;
+}
+.viewer-front, .viewer-back {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  backface-visibility: hidden; border-radius: 3.52%; overflow: hidden; background: #1d1914;
+  /* 贴着卡边的荧光线：正面由 viewer-glow 补一层外扩辉光 */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--glow) 55%, transparent), 0 0 22px color-mix(in srgb, var(--glow) 34%, transparent);
+  image-rendering: auto;
+}
 .viewer-front { transform: translateZ(0.33px); }
 .viewer-front > * { display: block; width: 100%; height: 100%; object-fit: cover; }
 .viewer-back { transform: rotateY(180deg) translateZ(0.33px); }
+/* 荧光边缘：卡面外圈一层模糊的同色光晕（叠在卡面上，随卡片一起转） */
+.viewer-glow {
+  position: absolute; inset: -3%; border-radius: 5%; pointer-events: none;
+  transform: translateZ(0.05px);
+  /* 只有阴影、没有底色：辉光贴着圆角卡边一圈散开，不会在背后留下一块浅色方块 */
+  box-shadow:
+    0 0 3px 1px color-mix(in srgb, var(--glow) 55%, transparent),
+    0 0 18px 3px color-mix(in srgb, var(--glow) 40%, transparent),
+    0 0 48px 10px color-mix(in srgb, var(--glow) 22%, transparent),
+    0 0 90px 22px color-mix(in srgb, var(--glow) 12%, transparent);
+  animation: viewer-glow-breathe 4.2s ease-in-out infinite;
+}
+@keyframes viewer-glow-breathe {
+  0%, 100% { opacity: .82; }
+  50% { opacity: 1; }
+}
 .viewer-edge { position: absolute; background: #a38b5d; }
 .edge-left, .edge-right { width: 1.33px; height: 100%; transform: rotateY(90deg); }
 .edge-left { left: -0.67px; } .edge-right { right: -0.67px; }
@@ -523,7 +554,8 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 
 .info-panel-scrim {
   position: absolute; inset: 0; z-index: 6;
-  background: radial-gradient(120% 90% at 30% 50%, rgba(6,5,4,.15), rgba(4,3,3,.72) 70%);
+  /* 中间（卡牌所在处）几乎不加暗，只在右侧面板下面压一点，白天场景也不会被压成灰 */
+  background: radial-gradient(140% 100% at 26% 50%, rgba(6,5,4,0) 0%, rgba(6,5,4,.06) 44%, rgba(4,3,3,.42) 78%);
   transition: opacity .18s linear;
 }
 

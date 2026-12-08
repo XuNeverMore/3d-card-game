@@ -19,8 +19,9 @@ const cache = new Map<string, HTMLCanvasElement>();
 const styleCache = new Map<string, CardStyle | null>();
 const styleSubs = new Set<() => void>();
 
-function cacheKey(card: Card, palette: PaletteId, styleId: string | undefined, style: CardStyle | null) {
+function cacheKey(card: Card, palette: PaletteId, styleId: string | undefined, style: CardStyle | null, width: number) {
   return JSON.stringify([
+    width,
     card.id, card.name, card.kind, card.subtitle ?? '', card.era ?? '',
     card.summary ?? '', card.details ?? '', card.caption ?? '',
     card.color ?? '', card.portrait ?? '', palette,
@@ -130,25 +131,36 @@ export function subscribeDeckStyles(fn: () => void) {
   return () => { deckStyleSubs.delete(fn); };
 }
 
+/**
+ * 取一张卡面画布（带缓存）。
+ *
+ * `width` 决定分辨率：3D 卡牌平时用 1024，讲解/放大时用 2048（近看才不糊）；
+ * 牌库缩略图按实际像素宽度取，避免「1024 画布缩到 160px」那种多余的采样损失。
+ */
 export function getCardCanvas(
   card: Card,
-  opts: { palette?: PaletteId } = {},
+  opts: { palette?: PaletteId; width?: number } = {},
 ): HTMLCanvasElement {
   const palette = opts.palette ?? 'ink';
+  const width = Math.max(256, Math.round(opts.width ?? TEX_W));
+  const height = Math.round(width * TEX_H / TEX_W);
   const source = resolveCardArt(card);
   const styleId = resolveStyleId(source);
   const style = getStyleSync(styleId);
-  const key = cacheKey(source, palette, styleId, style);
+  const key = cacheKey(source, palette, styleId, style, width);
   const hit = cache.get(key);
   if (hit) return hit;
   const canvas = document.createElement('canvas');
-  canvas.width = TEX_W;
-  canvas.height = TEX_H;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
+  // 立绘/边框按目标分辨率重采样，中文与金线在高倍下依然是矢量级的清晰
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   const portrait = source.portrait ? portraitCache.get(source.portrait) : undefined;
   drawCard(ctx, source, {
-    palette, image: portrait ?? null,
+    palette, image: portrait ?? null, width,
     style: style ? {
       frame: style.frontFrame ? imageCache.get(style.frontFrame) : null,
       decoration: style.decoration?.visible ? imageCache.get(style.decoration.asset) : null,
@@ -164,25 +176,27 @@ export function getCardCanvas(
   });
   // 素材都加载完才缓存，避免半成品被复用
   if (!source.portrait || portrait?.complete) cache.set(key, canvas);
-  if (cache.size > 64) {
+  if (cache.size > 96) {
     const first = cache.keys().next().value;
     if (first) cache.delete(first);
   }
   return canvas;
 }
 
-export function getBackCanvas(palette: PaletteId = 'ink', styleId?: string): HTMLCanvasElement {
+export function getBackCanvas(palette: PaletteId = 'ink', styleId?: string, width = TEX_W): HTMLCanvasElement {
   const style = getStyleSync(styleId);
-  const key = `__back_${palette}_${style?.id ?? 'prog'}_${style?.back ?? ''}`;
+  const w = Math.max(256, Math.round(width));
+  const h = Math.round(w * TEX_H / TEX_W);
+  const key = `__back_${palette}_${style?.id ?? 'prog'}_${style?.back ?? ''}_${w}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const canvas = document.createElement('canvas');
-  canvas.width = TEX_W;
-  canvas.height = TEX_H;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const backImg = style?.back ? imageCache.get(style.back) : null;
-    drawBack(ctx, TEX_W, TEX_H, palette, backImg);
+    drawBack(ctx, w, h, palette, backImg);
   }
   cache.set(key, canvas);
   return canvas;

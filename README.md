@@ -27,7 +27,7 @@ npm run dev          # → http://localhost:3000
 
 ```bash
 npm run build && npm start   # 生产模式（Next 单进程同时托管页面与 /api/*）
-npm test                     # 36 条核心测试
+npm test                     # 47 条核心测试
 ```
 
 ## 它解决什么问题
@@ -116,7 +116,14 @@ npm run render:storyboard -- out 16 zhenghe      # 分镜图（样例：chibi / 
 npm run render:storyboard -- out 16 chibi 9:16   # 竖屏分镜
 npm run render:composite -- out chibi 9:16       # 录制合成帧（标题卡/面板/字幕）
 npm run render:focus -- out 16:9                 # 「点 ⓘ 之后」的构图预览（不用开浏览器）
+npm run render:stage -- out                      # 舞台/地形预览：自然光 + 低多边形山脉/河流 + 荧光边
 ```
+
+场景与道具的样子（低多边形沙盘、自然光、卡牌荧光边）也可以离线检查——
+
+![舞台 · 平原](docs/screenshots/stage-plain.png)
+![舞台 · 山岭](docs/screenshots/stage-ridge.png)
+![舞台 · 江岸](docs/screenshots/stage-river.png)
 
 改相机 / 布局 / 特效之后，先看分镜图，再开浏览器——一条命令就能判断构图对不对。
 

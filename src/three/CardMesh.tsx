@@ -7,7 +7,9 @@ import {
   loadStyle, subscribeStyles, loadDeckStyles, resolveStyleId, resolveCardArt, subscribeDeckStyles,
 } from './cardTexture';
 import { CARD_W, CARD_H } from '../core/layout';
-import { CARD_THICKNESS } from '../core/cardMetrics';
+import { CARD_THICKNESS, CARD_CORNER_RATIO } from '../core/cardMetrics';
+import { PALETTE_META } from '../core/schema';
+import { makeGlowCanvas, GLOW_BAND } from './glowEdge';
 import { frameBus } from './bus';
 import { cardSize, drawCard } from '../cards/cardArt';
 import { transport } from '../player';
@@ -16,6 +18,8 @@ import { useStudio } from '../store';
 const W = CARD_W;
 const H = CARD_H;
 const THICK = CARD_THICKNESS;
+/** 各向异性上限：近看/斜看卡面时，斜向的边框与印章字才不会被 mipmap 糊成一片 */
+const MAX_ANISO = 16;
 
 interface CardMeshProps {
   card: Card;
@@ -87,11 +91,15 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
     if (styleId) void loadStyle(styleId);
   }, [styleId]);
 
+  // 讲解位会把卡牌放大到几乎撑满半屏，1024 宽的贴图近看会糊。
+  // 这里给讲解单独一份 2 倍分辨率的卡面（2048×3072），闲置时仍用 1024 省显存。
+  const focusActive = Boolean(focusPose);
   const { frontTex, backTex, sideMat } = useMemo(() => {
-    const still = getCardCanvas(renderCard, { palette });
+    const baseW = focusActive ? 2048 : 1024;
+    const still = getCardCanvas(renderCard, { palette, width: baseW });
     let canvas = still;
     if (renderCard.video) {
-      const { w, h } = cardSize(512);
+      const { w, h } = cardSize(baseW);
       canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
@@ -99,17 +107,22 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
+    tex.anisotropy = MAX_ANISO;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
     tex.needsUpdate = true;
-    const back = new THREE.CanvasTexture(getBackCanvas(palette, styleId));
+    const back = new THREE.CanvasTexture(getBackCanvas(palette, styleId, focusActive ? 2048 : 1024));
     back.colorSpace = THREE.SRGBColorSpace;
+    back.anisotropy = MAX_ANISO;
+    back.minFilter = THREE.LinearMipmapLinearFilter;
     return {
       frontTex: tex,
       backTex: back,
       sideMat: new THREE.MeshStandardMaterial({ color: '#20201c', roughness: 0.7, metalness: 0.35 }),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [card.id, card.name, card.kind, card.summary, card.details, card.stats, card.subtitle, card.tags, card.era, card.color, card.caption, renderCard.portrait, renderCard.video, styleId, palette, portraitTick, artTick]);
+  }, [card.id, card.name, card.kind, card.summary, card.details, card.stats, card.subtitle, card.tags, card.era, card.color, card.caption, renderCard.portrait, renderCard.video, styleId, palette, portraitTick, artTick, focusActive]);
 
   useEffect(() => { drawnVideoTime.current = -1; }, [frontTex]);
 
@@ -136,6 +149,14 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
   // 卡牌板：宽 W、高 H、厚 THICK，正面朝 +Z（材质槽 4）。
   const geometry = useMemo(() => new THREE.BoxGeometry(W, H, THICK, 1, 1, 1), []);
   useEffect(() => () => geometry.dispose(), [geometry]);
+
+  // 荧光边缘贴图：按调色板的辉光色重新生成，圆角与卡面一致
+  const glowTex = useMemo(() => {
+    const tex = new THREE.CanvasTexture(makeGlowCanvas(PALETTE_META[palette]?.glow ?? '#ffd37a', 512, CARD_CORNER_RATIO));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }, [palette]);
+  useEffect(() => () => glowTex.dispose(), [glowTex]);
 
   // 每帧读取时间轴状态，不使用 React 状态驱动（保证平滑）
   useFrame((_, dt) => {
@@ -210,8 +231,11 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
 
     const front = mats[4] as THREE.MeshStandardMaterial;
     const glow = view.glow + ((want?.glow ?? view.glow) - view.glow) * k;
-    const targetEmissive = glow * 0.35 + (hovered ? 0.16 : 0) + (selected ? 0.08 : 0);
-    front.emissive.set('#d9b678');
+    // 只在悬停/选中时给一点点自发光（提亮但不发灰）。
+    // 以前讲解时 emissiveIntensity 会加到 0.35，等于在整张卡面上蒙一层浅金——
+    // 那正是「放大后发灰、发白、边缘发糊」的根源；发光交给荧光边缘去做。
+    const targetEmissive = (hovered ? 0.1 : 0) + (selected ? 0.05 : 0);
+    front.emissive.set('#8a6f3f');
     front.emissiveIntensity += (targetEmissive - front.emissiveIntensity) * Math.min(1, dt * 6);
     const alpha = focusPose ? 1 : view.o;
     for (let i = 0; i < 4; i++) {
@@ -225,13 +249,16 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
     bm.transparent = alpha < 0.99;
     bm.opacity = alpha;
 
-    // 发光光圈（讲解时出现的背光）
+    // 荧光边缘：讲解 / 选中时贴着卡牌轮廓亮起（不是铺满整张卡的方块背光）
     if (glowRef.current) {
       const gm = glowRef.current.material as THREE.MeshBasicMaterial;
-      const target = Math.max(view.focused ? 0.5 : 0, glow * 0.2);
-      gm.opacity += (target - gm.opacity) * Math.min(1, dt * 4);
+      // 讲解/双击 ⓘ 时最亮；时间轴里的砸卡(slam)只留一点点边缘闪光，不能再糊成一块
+      const target = Math.max(want ? 0.92 : 0, Math.min(0.34, glow * 0.22), hovered ? 0.3 : 0, selected ? 0.2 : 0);
+      gm.opacity += (target - gm.opacity) * Math.min(1, dt * 4.5);
       glowRef.current.visible = gm.opacity > 0.01;
-      glowRef.current.scale.setScalar(1 + Math.sin(performance.now() / 900) * 0.02);
+      // 贴图中间留白 14% 给卡牌本体，所以平面要比卡牌略大，边缘才会落在卡外
+      const breathe = 1 + Math.sin(performance.now() / 1100) * 0.008 + gm.opacity * 0.015;
+      glowRef.current.scale.set(breathe, breathe, 1);
     }
   });
 
@@ -265,10 +292,19 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
           onInfo(card.id);
         }}
       />
-      {/* 背光光晕 */}
-      <mesh ref={glowRef} position={[0, 0, -THICK * 0.9]}>
-        <planeGeometry args={[W * 1.9, H * 1.9]} />
-        <meshBasicMaterial color="#e8c98a" transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} />
+      {/* 荧光边缘：贴图长宽比与卡面一致，四周各留一圈光带，所以平面按光带比例放大 */}
+      <mesh ref={glowRef} position={[0, 0, THICK * 0.8]} renderOrder={1}>
+        <planeGeometry args={[W * (1 + GLOW_BAND * 2), H * (1 + GLOW_BAND * 2)]} />
+        <meshBasicMaterial
+          map={glowTex}
+          transparent
+          opacity={0}
+          depthWrite={false}
+          /* 用普通混合而不是加法混合：浅色背景（自然光的沙盘）上加法辉光会被冲掉，
+             普通混合才能在任何底色上都看到“荧光边”。 */
+          blending={THREE.NormalBlending}
+          toneMapped={false}
+        />
       </mesh>
     </group>
   );

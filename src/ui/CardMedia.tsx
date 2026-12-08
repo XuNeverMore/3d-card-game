@@ -26,7 +26,12 @@ export function CardFace({ card, onInspect }: { card: Card; onInspect?: (back: b
       const ctx = canvas.current?.getContext('2d');
       if (!ctx) return;
       const source = resolveCardArt(card);
-      const src = back ? getBackCanvas('ink', resolveStyleId(source)) : getCardCanvas(source);
+      // 按预览画布的真实像素尺寸渲染卡面：缩略图不再经历「1024 → 300」的二次采样，
+      // 边框金线与姓名印章在窄卡片上也不会糊。
+      const width = canvas.current!.width;
+      const src = back
+        ? getBackCanvas('ink', resolveStyleId(source), width)
+        : getCardCanvas(source, { width });
       ctx.clearRect(0, 0, PREVIEW_W, PREVIEW_H);
       ctx.drawImage(src, 0, 0, PREVIEW_W, PREVIEW_H);
     };
