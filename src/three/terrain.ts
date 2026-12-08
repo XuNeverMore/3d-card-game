@@ -67,6 +67,19 @@ export const TERRAIN_COLORS: Record<TerrainId, TerrainColors> = {
   city: { ground: '#6d6759', ground2: '#443f36', rock: '#7a7466', water: '#39606d', fog: '#c1bdaf' },
 };
 
+/** 一个三角面属于水面 / 滩涂 / 陆地：判定规则与水面网格共用，避免两处阈值漂移 */
+export type TerrainSurface = 'water' | 'bank' | 'land';
+
+export function terrainSurface(kind: TerrainId, height: number): TerrainSurface {
+  if (kind === 'sea') return height < WATER_LEVEL.sea + 0.02 ? 'water' : 'land';
+  if (kind === 'river') {
+    if (height < WATER_LEVEL.river + 0.04) return 'water';
+    if (height < WATER_LEVEL.river + 0.22) return 'bank';
+    return 'land';
+  }
+  return 'land';
+}
+
 /**
  * 单个多边形的填色（纯函数）：低多边形的层次来自「每块面一个色」，
  * 所以把上色规则抽出来，运行时网格与离线地形预览共用同一份。
@@ -76,19 +89,37 @@ export function terrainFaceColor(
   kind: TerrainId,
   height: number,
   noise: number,
+  surface: TerrainSurface = terrainSurface(kind, height),
 ): { r: number; g: number; b: number } {
   const c = TERRAIN_COLORS[kind];
-  const tmp = new THREE.Color(c.ground);
+  const ground = new THREE.Color(c.ground);
   const c2 = new THREE.Color(c.ground2);
   const c3 = new THREE.Color(c.rock);
-  const sand = new THREE.Color('#b9a077');
-  tmp.lerp(c2, Math.min(1, noise * 0.9));
+  const sand = new THREE.Color('#9c8f6a');
+  if (surface === 'water') {
+    // 水下地面画成暗色的河床/海床，上面再盖一层半透明水面
+    return mixColor(c2, new THREE.Color(c.water), 0.35);
+  }
+  if (surface === 'bank') {
+    // 滩涂：只有最贴水的一圈偏沙色，再往外自然过渡回草地（否则会是一块块沙砖）
+    const t = Math.min(1, Math.max(0, (height - WATER_LEVEL.river) / 0.22));
+    const bank = mixColor(sand, ground, 0.62 + t * 0.32);
+    return mixColor(bank, c2, 0.22);
+  }
+  const tmp = ground.clone().lerp(c2, Math.min(1, noise * 0.9));
   const h = Math.max(0, height);
   // 越高越偏岩石色；山脊线附近再压一点冷灰，山顶补极淡的“雪”
   tmp.lerp(c3, Math.min(0.85, h * (kind === 'ridge' ? 0.4 : 0.24) + noise * 0.14));
   if (kind === 'ridge' && height > 2.4) tmp.lerp(new THREE.Color('#cfd6d2'), Math.min(0.55, (height - 2.4) * 0.6));
   if (kind === 'desert') tmp.lerp(sand, 0.22 + noise * 0.22);
   return { r: tmp.r, g: tmp.g, b: tmp.b };
+}
+
+interface RGB { r: number; g: number; b: number }
+
+/** 两个颜色按 t 混合（返回纯数据，避免预览脚本依赖 THREE.Color 的细节） */
+function mixColor(a: RGB, b: RGB, t: number): RGB {
+  return { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t };
 }
 
 export interface BuiltTerrain {
@@ -297,22 +328,9 @@ export function buildTerrain(kind: TerrainId, seed = 11): BuiltTerrain {
     const cz = (points[tri[0]].z + points[tri[1]].z + points[tri[2]].z) / 3;
     const n = fbm(cx * 0.34 + 11, cz * 0.34 - 4, seed + 5, 3);
 
-    // 逐面上色：低多边形靠“每块一个色”出层次
-    const isWater = kind === 'sea'
-      ? yAvg < WATER_LEVEL.sea + 0.02
-      : kind === 'river' ? yAvg < WATER_LEVEL.river + 0.04 : false;
-    if (isWater) {
-      // 水下地面画成暗色的河床/海床，水面那一层再盖上去
-      tmp.copy(c2).lerp(water, 0.35);
-    } else if (kind === 'river' && yAvg < WATER_LEVEL.river + 0.3) {
-      // 滩涂：紧贴水面的岸边偏沙色，再往外自然过渡回草地（不做成一团团沙块）
-      const t = Math.min(1, Math.max(0, (yAvg - WATER_LEVEL.river) / 0.3));
-      tmp.copy(sand).lerp(c1, 0.45 + t * 0.5);
-      tmp.lerp(new THREE.Color(c.ground2), 0.15);
-    } else {
-      const face = terrainFaceColor(kind, yAvg, n);
-      tmp.setRGB(face.r, face.g, face.b);
-    }
+    // 逐面上色：低多边形靠“每块一个色”出层次（规则与预览脚本共用 terrainFaceColor）
+    const face = terrainFaceColor(kind, yAvg, n);
+    tmp.setRGB(face.r, face.g, face.b);
 
     for (let k = 0; k < 3; k++) {
       const p = points[tri[k]];
@@ -418,7 +436,7 @@ export function buildTerrain(kind: TerrainId, seed = 11): BuiltTerrain {
     for (let t = 0; t < tris.length; t++) {
       const tri = tris[t];
       const yAvg = (heights[tri[0]] + heights[tri[1]] + heights[tri[2]]) / 3;
-      if (yAvg > level + 0.06) continue;
+      if (terrainSurface(kind, yAvg) !== 'water') continue;
       const depth = Math.min(1, Math.max(0, (level + 0.06 - yAvg) / 0.6));
       tmp.copy(shallow).lerp(waterColor, Math.min(1, 0.35 + depth * 0.65));
       for (let k = 0; k < 3; k++) {

@@ -99,3 +99,20 @@ describe('低多边形地形（山脉 / 河流 / 平原）', () => {
     }
   });
 });
+
+describe('地形分区（水面 / 滩涂 / 陆地）', () => {
+  it('江岸：只在水面附近有滩涂，水面之上一律是陆地', async () => {
+    const { terrainSurface, WATER_LEVEL } = await import('../src/three/terrain');
+    expect(terrainSurface('river', WATER_LEVEL.river - 0.2)).toBe('water');
+    expect(terrainSurface('river', WATER_LEVEL.river + 0.1)).toBe('bank');
+    expect(terrainSurface('river', WATER_LEVEL.river + 0.6)).toBe('land');
+    expect(terrainSurface('plain', 0)).toBe('land');
+  });
+
+  it('水面下的河床用暗色，陆地不会被染成沙色', async () => {
+    const { terrainFaceColor, WATER_LEVEL } = await import('../src/three/terrain');
+    const bed = terrainFaceColor('river', WATER_LEVEL.river - 0.3, 0.5, 'water');
+    const land = terrainFaceColor('river', 0.6, 0.5, 'land');
+    expect(bed.r + bed.g + bed.b).toBeLessThan(land.r + land.g + land.b);
+  });
+});

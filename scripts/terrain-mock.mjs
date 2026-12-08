@@ -18,7 +18,7 @@ import { renderCardPng } from '../lib/card-render.mjs';
 import { registerFonts } from '../lib/fonts.mjs';
 import { focusPose, FOCUS_CARD } from '../src/three/cameraScript.ts';
 import { CARD_W, CARD_H } from '../src/core/layout.ts';
-import { TERRAIN_COLORS, terrainHeight, terrainFaceColor, TERRAIN_RADIUS, WATER_LEVEL } from '../src/three/terrain.ts';
+import { TERRAIN_COLORS, terrainHeight, terrainFaceColor, terrainSurface, TERRAIN_RADIUS, WATER_LEVEL } from '../src/three/terrain.ts';
 import { GLOW_BAND, drawGlowEdge, glowCanvasSize } from '../src/three/glowEdge.ts';
 import { PALETTE_META } from '../src/core/schema.ts';
 import { drawQuad } from './lib/quad.mjs';
@@ -169,12 +169,13 @@ function paintTerrain(ctx, kind, sunDir) {
     const lit = lambert(f.n, sunDir);
     const cx = (pts[f.tri[0]].x + pts[f.tri[1]].x + pts[f.tri[2]].x) / 3;
     const cz = (pts[f.tri[0]].z + pts[f.tri[1]].z + pts[f.tri[2]].z) / 3;
-    const noise = 0.25 + 0.75 * (((cx * 13.13 + cz * 7.77) % 1) + 1) % 1 * 0.0; // 预览用固定噪声，实际由 fbm 给出
-    const face = terrainFaceColor(kind, f.yAvg, noise);
-    const base = new THREE.Color(
-      isWater ? c.water : kind === 'river' && f.yAvg < WATER_LEVEL.river + 0.45 ? '#a8946f' : undefined,
-    );
-    if (!isWater && !(kind === 'river' && f.yAvg < WATER_LEVEL.river + 0.45)) base.setRGB(face.r, face.g, face.b);
+    // 与运行时同一份「面属于水/滩/陆」判定与上色规则
+    const surface = terrainSurface(kind, f.yAvg);
+    const noise = 0.5; // 预览用固定噪声（运行时由 fbm 给出），只影响同色系的深浅抖动
+    const face = terrainFaceColor(kind, f.yAvg, noise, surface);
+    // 水面本身的颜色（水下河床用暗色，水面另盖一层半透明）
+    const base = new THREE.Color(isWater ? c.water : '#000');
+    if (!isWater && surface !== 'water') base.setRGB(face.r, face.g, face.b);
     const shadeK = 1;
     const [r, g, b] = tone(lit.r * base.r * shadeK, lit.g * base.g * shadeK, lit.b * base.b * shadeK);
     ctx.beginPath();
@@ -194,7 +195,7 @@ function paintTerrain(ctx, kind, sunDir) {
     ctx.save();
     ctx.globalAlpha = 0.55;
     for (const f of faces) {
-      if (f.yAvg >= waterLevel + (kind === 'sea' ? 0.02 : 0.04)) continue;
+      if (terrainSurface(kind, f.yAvg) !== 'water') continue;
       const q = f.screen.map(([x, y], i) => [x, y - Math.max(0, 0.4 - f.yAvg) * 2]);
       const w = new THREE.Vector3(pts[f.tri[0]].x, waterLevel, pts[f.tri[0]].z);
       const w2 = new THREE.Vector3(pts[f.tri[1]].x, waterLevel, pts[f.tri[1]].z);

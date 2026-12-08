@@ -27,7 +27,7 @@ npm run dev          # → http://localhost:3000
 
 ```bash
 npm run build && npm start   # 生产模式（Next 单进程同时托管页面与 /api/*）
-npm test                     # 47 条核心测试
+npm test                     # 49 条核心测试
 ```
 
 ## 它解决什么问题
