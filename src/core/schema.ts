@@ -176,6 +176,7 @@ export type CardPose = 'enter' | 'focus' | 'stack' | 'aside' | 'return' | 'slam'
 export type CaptionStyle = 'subtitle' | 'quote' | 'chapter';
 
 export interface BeatBase {
+  voiceover?: string;
   id: string;
   /** 秒。0.3 ~ 60 */
   duration: number;

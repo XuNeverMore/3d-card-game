@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStudio } from '../store';
-import { onTick, transport } from '../player';
+import { onTick, toggle, transport } from '../player';
 import { SceneContents } from './Scene';
 import { frameBus } from './bus';
 import { type FrameState } from '../core/timeline';
@@ -198,7 +198,6 @@ function FocusPanel({ card, progress, readonly, portrait }: { card: import('../c
 
 function PresentHud({ frame }: { frame: FrameState | null }) {
   const playing = useStudio((s) => s.playing);
-  const togglePlay = useStudio((s) => s.togglePlay);
   const setMode = useStudio((s) => s.setMode);
   const [hidden, setHidden] = useState(false);
   const hideTimer = useRef<number | null>(null);
@@ -225,7 +224,7 @@ function PresentHud({ frame }: { frame: FrameState | null }) {
         {fmt(frame?.time ?? 0)} / {fmt(frame?.duration ?? 0)}
       </span>
       <div className="transport">
-        <button className="play" onClick={togglePlay} title="播放/暂停 (空格)">
+        <button className="play" onClick={toggle} title="播放/暂停 (空格)">
           {playing ? '❚❚' : '▶'}
         </button>
         <button

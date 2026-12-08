@@ -7,6 +7,7 @@ import { downloadBlob } from './LibraryModal';
 import { buildEditList } from '../core/editlist';
 import { FrameCompositor } from './compositor';
 import { transport as clock } from '../player';
+import { recordVoiceover } from '../voiceover';
 
 interface Props { onClose: () => void }
 
@@ -26,12 +27,23 @@ export function ExportModal({ onClose }: Props) {
   const chunks = useRef<Blob[]>([]);
   const restore = useRef<{ ui: typeof ui; mode: 'compose' | 'present' } | null>(null);
   const rafRef = useRef<number>(0);
+  const pending = useRef(false);
+  const timerRef = useRef<number>(0);
 
   const startRecording = useCallback(async () => {
     const canvas = document.querySelector('.canvas-wrap canvas') as HTMLCanvasElement | null;
     if (!canvas) { toast('画布尚未就绪', 'error'); return; }
     const s = useStudio.getState();
-    if (!s.timeline) return;
+    if (!s.timeline || pending.current) return;
+    pending.current = true;
+    let audioTrack: MediaStreamTrack | undefined;
+    try {
+      audioTrack = await recordVoiceover(s.timeline);
+    } catch {
+      pending.current = false;
+      toast('配音加载失败，无法开始录制', 'error');
+      return;
+    }
 
     // 记下当前界面状态，录完还原
     restore.current = { ui: { ...s.ui }, mode: s.mode };
@@ -40,8 +52,18 @@ export function ExportModal({ onClose }: Props) {
 
     // 倒计时（此时还没进录制态，弹窗仍在，用户能看到 3-2-1）
     for (let i = 3; i > 0; i--) {
+      if (!pending.current) {
+        audioTrack?.stop();
+        return;
+      }
       setCountdown(i);
       await new Promise((r) => setTimeout(r, 700));
+    }
+    if (!pending.current || useStudio.getState().timeline !== s.timeline) {
+      audioTrack?.stop();
+      pending.current = false;
+      setCountdown(null);
+      return;
     }
     setCountdown(null);
 
@@ -71,58 +93,75 @@ export function ExportModal({ onClose }: Props) {
     rafRef.current = requestAnimationFrame(paint);
 
     const stream = compositor.canvas.captureStream(fps);
-    const mime = ['video/mp4;codecs=avc1.42E01E', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4']
-      .find((m) => MediaRecorder.isTypeSupported(m)) ?? 'video/webm';
-    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate * 1_000_000 });
-    chunks.current = [];
-    rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.current.push(e.data); };
-    rec.onstop = () => {
-      const blob = new Blob(chunks.current, { type: mime });
-      const ext = mime.includes('mp4') ? 'mp4' : 'webm';
-      downloadBlob(blob, `${project?.deck.title || 'stagecraft'}-${Date.now()}.${ext}`);
+    if (audioTrack) stream.addTrack(audioTrack);
+    const formats = audioTrack
+      ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
+      : ['video/mp4;codecs=avc1.42E01E', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+    const mime = formats.find((m) => MediaRecorder.isTypeSupported(m));
+    const cleanup = () => {
+      pending.current = false;
+      window.clearInterval(timerRef.current);
+      cancelAnimationFrame(rafRef.current);
+      stream.getTracks().forEach((track) => track.stop());
+      pause();
       useStudio.getState().setRecording(false);
       setRecording(false);
-      cancelAnimationFrame(rafRef.current);
       if (restore.current) {
         setUi(restore.current.ui);
         useStudio.getState().setMode(restore.current.mode);
       }
+    };
+    let rec: MediaRecorder;
+    try {
+      rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate * 1_000_000 });
+    } catch {
+      cleanup();
+      toast('当前浏览器无法录制此项目', 'error');
+      return;
+    }
+    chunks.current = [];
+    rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.current.push(e.data); };
+    rec.onstop = () => {
+      const blob = new Blob(chunks.current, { type: rec.mimeType });
+      const ext = rec.mimeType.includes('mp4') ? 'mp4' : 'webm';
+      downloadBlob(blob, `${project?.deck.title || 'stagecraft'}-${Date.now()}.${ext}`);
+      cleanup();
       toast('录制完成，已开始下载', 'ok');
     };
     recorder.current = rec;
-    rec.start(250);
+    try {
+      rec.start(250);
+    } catch {
+      cleanup();
+      toast('录制启动失败', 'error');
+      return;
+    }
     setRecording(true);
     play();
 
     // 到片尾自动停止
     const stopAt = s.timeline.duration;
-    const timer = window.setInterval(() => {
-      if (transport.time >= stopAt - 0.05) {
-        window.clearInterval(timer);
+    timerRef.current = window.setInterval(() => {
+      if (transport.time >= stopAt - 0.05 && rec.state === 'recording') {
         pause();
         rec.stop();
-        stream.getTracks().forEach((t) => t.stop());
       }
     }, 120);
   }, [bitrate, fps, project?.deck.title, setUi]);
 
   const stopRecording = () => {
-    cancelAnimationFrame(rafRef.current);
-    recorder.current?.stop();
-    useStudio.getState().setRecording(false);
-    setRecording(false);
-    if (restore.current) {
-      setUi(restore.current.ui);
-      useStudio.getState().setMode(restore.current.mode);
-    }
+    pause();
+    if (recorder.current?.state === 'recording') recorder.current.stop();
   };
 
   useEffect(() => () => {
+    pending.current = false;
     if (recorder.current?.state === 'recording') recorder.current.stop();
   }, []);
 
   if (!project) return null;
   const editList = buildEditList(project);
+  const hasVoiceover = project.script.beats.some((beat) => beat.voiceover);
 
   // 倒计时浮层（不属于任何一侧的 UI，单独渲染）
   const countdownLayer = countdown !== null && (
@@ -200,7 +239,8 @@ export function ExportModal({ onClose }: Props) {
                   )}
                   <div className="hint" style={{ marginTop: 8 }}>
                     录制会全屏播放一次并实时捕获画布，时长约 {Math.round(useStudio.getState().timeline?.duration ?? 0)} 秒。
-                    为保证画质，录制期间请勿切换标签页。生成 WebM / MP4（浏览器支持 H.264 时优先 MP4），可直接上传。
+                    为保证画质，录制期间请勿切换标签页。
+                    {hasVoiceover ? '优先生成含配音的 WebM。' : '生成 WebM / MP4（浏览器支持 H.264 时优先 MP4）。'}
                   </div>
                 </div>
 

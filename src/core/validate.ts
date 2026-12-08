@@ -30,6 +30,7 @@ export const CardSchema = z.object({
 });
 
 const beatBase = {
+  voiceover: z.string().regex(/^\/audio\/[a-zA-Z0-9_/-]+\.(mp3|wav|ogg)$/).optional().catch(undefined),
   id: z.string().optional(),
   duration: z.number().optional(),
   caption: z.string().max(200).optional(),
@@ -147,7 +148,7 @@ export function normalizeBeat(raw: Beat, index: number, cardIds: Set<string>): B
   if (beat.type === 'card' && !cardIds.has(beat.cardId)) {
     // 引用不存在的卡牌时，替换为旁白，避免整段渲染崩溃
     const text = beat.caption ?? `（缺失卡牌：${beat.cardId}）`;
-    return { id: beat.id, duration: beat.duration, transition: beat.transition, type: 'caption', text, style: 'subtitle' } as Beat;
+    return { id: beat.id, duration: beat.duration, transition: beat.transition, voiceover: beat.voiceover, type: 'caption', text, style: 'subtitle' } as Beat;
   }
   return beat;
 }

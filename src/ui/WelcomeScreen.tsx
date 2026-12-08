@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type SampleSummary } from '../api';
-import { openProject } from './persist';
+import { openProject, saveProjectToServer } from './persist';
 import { useStudio } from '../store';
 import { toast } from './toast';
 import { localDemo } from '../core/demo';
@@ -14,19 +14,35 @@ export function WelcomeScreen() {
     api.samples().then(setSamples).catch(() => setSamples([]));
   }, []);
 
-  const openSample = async (id: string) => {
+  const loadProject = async (id: string, getPayload: () => Promise<unknown>) => {
+    if (loading) return;
     setLoading(id);
+    const current = useStudio.getState();
+    const previous = current.project;
     try {
-      const s = await api.sample(id);
-      const res = openProject({ ...(s.project as object), id: `proj-${id}-${Date.now().toString(36)}` });
-      if (!res.ok) toast(`样例解析失败：${res.issues[0]}`, 'error');
+      const payload = await getPayload();
+      if (useStudio.getState().project !== previous) return;
+      if (previous && (current.dirty || !current.lastSavedAt)) {
+        try {
+          await saveProjectToServer(previous);
+        } catch {
+          toast('当前草稿保存失败，请重试，或点「继续编辑」返回草稿', 'error');
+          return;
+        }
+      }
+      if (useStudio.getState().project !== previous) return;
+      const res = openProject(payload);
+      if (!res.ok) toast(`项目载入失败：${res.issues[0]}`, 'error');
     } catch {
-      const res = openProject(localDemo());
-      if (!res.ok) toast('本地样例加载失败', 'error');
+      toast('项目载入失败，请重试', 'error');
     } finally {
       setLoading(null);
     }
   };
+  const openSample = (id: string) => loadProject(id, async () => {
+    const sample = await api.sample(id);
+    return { ...(sample.project as object), id: `proj-${id}-${Date.now().toString(36)}` };
+  });
 
   return (
     <div style={{ position: 'relative', height: '100%', overflow: 'auto', background: 'radial-gradient(ellipse at 50% -10%, #241d13 0%, #0a0908 55%)' }}>
@@ -68,10 +84,7 @@ export function WelcomeScreen() {
             title="空白新片"
             desc="自己一张张摆卡，适合已经想好构图的人"
             glyph="＋"
-            onClick={() => {
-              const res = openProject(localDemo(), { savedToLibrary: true });
-              if (!res.ok) toast(res.issues[0], 'error');
-            }}
+            onClick={() => void loadProject('blank', async () => localDemo())}
             accent="#d4794a"
           />
         </div>
@@ -93,7 +106,7 @@ export function WelcomeScreen() {
               </div>
               <div className="deck-actions">
                 <button className="btn small primary" disabled={loading === s.id}>
-                  {loading === s.id ? '载入中…' : '载入并播放'}
+                  {loading === s.id ? '载入中…' : '载入样例'}
                 </button>
               </div>
             </div>

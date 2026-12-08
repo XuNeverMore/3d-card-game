@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useStudio } from './store';
-import { Player, toggle, seek, play, pause, transport } from './player';
+import { Player, toggle, seek, pause, transport } from './player';
 import { StageView } from './three/StageView';
 import { TopBar } from './ui/TopBar';
 import { CardListPanel } from './ui/CardListPanel';
@@ -30,6 +30,8 @@ export function App() {
   const setPanel = useStudio((s) => s.setPanel);
   const recording = useStudio((s) => s.recording);
   const [inspectorTab, setInspectorTab] = useState<'card' | 'stage' | 'script'>('card');
+  const [homeProjectId, setHomeProjectId] = useState<string | null>(null);
+  const showHome = !project || homeProjectId === project.id;
 
   // 首次进入：恢复本地草稿（关闭浏览器也不会丢创作）
   useEffect(() => {
@@ -76,7 +78,7 @@ export function App() {
       switch (e.key) {
         case ' ':
           e.preventDefault();
-          if (mode === 'compose' || mode === 'present') toggle();
+          if (!showHome) toggle();
           break;
         case 'ArrowRight':
           e.preventDefault();
@@ -131,12 +133,11 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, setMode, hasProject, shortcutsOpen, setPanel]);
+  }, [mode, setMode, hasProject, showHome, shortcutsOpen, setPanel]);
 
   useEffect(() => {
     document.body.classList.toggle('recording', recording);
-    if (recording) play();
-    else if (!useStudio.getState().playing) pause();
+    return () => document.body.classList.remove('recording');
   }, [recording]);
 
   // 保存快捷键：放映/全屏时 TopBar 不在，由 App 统一兜住
@@ -157,8 +158,18 @@ export function App() {
   return (
     <div className="app">
       <Player />
-      <TopBar onTab={setInspectorTab} tab={inspectorTab} />
-      {project ? (
+      <TopBar
+        onTab={setInspectorTab}
+        tab={inspectorTab}
+        onHome={!showHome && project ? () => {
+          pause();
+          focusBus.clear();
+          setMode('compose');
+          setHomeProjectId(project.id);
+        } : undefined}
+        onResume={showHome && project ? () => setHomeProjectId(null) : undefined}
+      />
+      {!showHome ? (
         mode === 'present' ? (
           <div className="workspace present">
             <StageView />

@@ -150,6 +150,7 @@ export const useStudio = create<StudioState>((set, get) => {
         time: opts?.keepTime ? Math.min(get().time, timeline.duration) : 0,
         playing: false,
         dirty: !existing || existing.id !== project.id,
+        lastSavedAt: existing?.id === project.id ? get().lastSavedAt : null,
         selectedCardId: project.deck.cards[0]?.id ?? null,
         selectedBeatId: project.script.beats[0]?.id ?? null,
       });

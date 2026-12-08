@@ -6,9 +6,11 @@ import { saveProject } from './saveShortcut';
 interface Props {
   tab: 'card' | 'stage' | 'script';
   onTab: (t: 'card' | 'stage' | 'script') => void;
+  onHome?: () => void;
+  onResume?: () => void;
 }
 
-export function TopBar({ tab, onTab }: Props) {
+export function TopBar({ tab, onTab, onHome, onResume }: Props) {
   const project = useStudio((s) => s.project);
   const mode = useStudio((s) => s.mode);
   const setMode = useStudio((s) => s.setMode);
@@ -31,6 +33,9 @@ export function TopBar({ tab, onTab }: Props) {
         <span className="brand-mark">史卡</span>
         <span className="brand-en">Stagecraft</span>
       </div>
+
+      {onHome && <button className="btn" disabled={recording} onClick={onHome}>← 首页</button>}
+      {onResume && <button className="btn primary" onClick={onResume}>继续编辑</button>}
 
       <input
         className="title-input"

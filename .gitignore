@@ -7,6 +7,8 @@ data/
 coverage/
 tests/__screenshots__/
 preview/
+/public/audio/chibi/*.mp3
+/chibi_b02_preview.mp3
 
 # Next.js
 .next/
