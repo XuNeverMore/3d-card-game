@@ -69,7 +69,8 @@ export const WEATHER_FOG: Record<string, number> = {
   rain: 0.018,
   storm: 0.026,
   snow: 0.022,
-  fog: 0.036,
+  // 雾天取本地更薄的一档：配合 GroundFog 降透明度和卡面材质 fog=false，避免遮住放大的卡
+  fog: 0.026,
   sand: 0.032,
   embers: 0.01,
 };

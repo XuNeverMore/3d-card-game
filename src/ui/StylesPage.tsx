@@ -11,6 +11,7 @@ import {
 } from '../core/schema';
 import { api } from '../api';
 import { drawCard, drawBack, TEX_W, TEX_H, cardSize } from '../cards/cardArt';
+import { BrandHome } from './BrandHome';
 import { toast, useToast } from './toast';
 
 type Slot = 'frontFrame' | 'back' | 'decoration';
@@ -202,10 +203,10 @@ export function StylesPage() {
     <main className="library-page">
       <div className="modal-head">
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <BrandHome />
           <h1 className="modal-title">卡面样式</h1>
           <span className="badge">卡背 · 正面框 · 装饰物 · 姓名印章（位置/内边距可调）</span>
         </div>
-        <Link className="btn" href="/">← 返回工作台</Link>
       </div>
 
       <div style={{ padding: '10px 20px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', borderBottom: '1px solid var(--line-soft)' }}>

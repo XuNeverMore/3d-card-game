@@ -7,8 +7,10 @@ import { openProject } from './persist';
 import { toast, useToast } from './toast';
 import { parseProject, extractJson } from '../core/validate';
 import type { Card } from '../core/schema';
+import { briefIntro } from '../core/cardText';
 import { CardFace, CardMediaField } from './CardMedia';
 import { CardViewer } from './CardViewer';
+import { BrandHome } from './BrandHome';
 import { resolveCardArt } from '../three/cardTexture';
 import { downloadBlob } from './download';
 
@@ -123,6 +125,7 @@ export function LibraryPage() {
     <main className="library-page">
         <div className="modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <BrandHome />
             <h1 className="modal-title">牌库</h1>
             <div className="seg">
               <button className={tab === 'decks' ? 'on' : ''} onClick={() => setTab('decks')}>牌组 {decks.length}</button>
@@ -132,7 +135,6 @@ export function LibraryPage() {
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <Link className="btn small" href="/styles">卡面样式</Link>
-            <Link className="btn" href="/">← 返回工作台</Link>
           </div>
         </div>
 
@@ -193,7 +195,9 @@ export function LibraryPage() {
                   <div>
                     <h2>{info.name}</h2>
                     <p>{deck}{info.subtitle ? ` · ${info.subtitle}` : ''}</p>
-                    {info.summary && <p className="library-card-summary">{info.summary}</p>}
+                    {(info.summary || info.details) && (
+                      <p className="library-card-summary">{briefIntro(info.summary || info.details, 1, 36)}</p>
+                    )}
                   </div>
                   <div className="card-media-actions">
                     <button className="btn small" onClick={() => setEditing({ deckId, card })}>编辑媒体</button>

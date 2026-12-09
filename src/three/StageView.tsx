@@ -7,6 +7,7 @@ import { SceneContents } from './Scene';
 import { frameBus } from './bus';
 import { type FrameState } from '../core/timeline';
 import { ASPECT_META } from '../core/schema';
+import { briefIntro } from '../core/cardText';
 import { toast } from '../ui/toast';
 import { InfoPanel } from './InfoPanel';
 import { InfoHint } from './InfoHint';
@@ -196,7 +197,7 @@ function FocusPanel({ card, progress, readonly, portrait }: { card: import('../c
           WebkitMaskImage: expanded ? 'none' : 'linear-gradient(180deg, #000 62%, transparent)',
           whiteSpace: 'pre-wrap',
         }}>
-          {card.details || card.summary}
+          {briefIntro(card.details || card.summary)}
         </div>
         {(card.details?.length ?? 0) > 90 && !readonly && (
           <button

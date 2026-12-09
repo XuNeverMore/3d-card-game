@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { Card } from '../core/schema';
+import { briefIntro } from '../core/cardText';
 import { PALETTE_META } from '../core/schema';
 import { CARD_ASPECT } from '../core/cardMetrics';
 import {
@@ -151,10 +152,7 @@ export function CardViewer({ card, back, onClose }: {
         </div>
         {info.summary && <p className="viewer-info-summary">{info.summary}</p>}
         <div className="viewer-info-details">
-          {(info.details || info.summary || '这张卡还没有写详细简介。')
-            .split(/\n{1,}/)
-            .filter(Boolean)
-            .map((para, i) => <p key={i}>{para}</p>)}
+          <p>{briefIntro(info.details || info.summary) || '这张卡还没有写详细简介。'}</p>
         </div>
         {info.stats?.length ? (
           <div className="viewer-info-stats">

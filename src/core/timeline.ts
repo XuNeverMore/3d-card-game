@@ -548,10 +548,10 @@ export function compileTimeline(project: Project): CompiledTimeline {
     const fw = focusWindows.find((w) => t >= w.start && t <= w.end) ?? null;
     const focusCardId: string | null = fw ? fw.cardId : null;
     const focusProgress = fw
-      ? smoothstep(fw.start, fw.start + 1.05, t) * (1 - smoothstep(fw.end - 0.85, fw.end, t))
+      ? smoothstep(fw.start, fw.start + 1.05, t) * (1 - smoothstep(fw.end - 0.35, fw.end, t))
       : 0;
     const panel = fw
-      ? smoothstep(fw.start + 0.45, fw.start + 1.3, t) * (1 - smoothstep(fw.end - 0.55, fw.end + 0.1, t))
+      ? smoothstep(fw.start + 0.45, fw.start + 1.3, t) * (1 - smoothstep(fw.end - 0.3, fw.end + 0.1, t))
       : 0;
 
     const cards: CardView[] = [];

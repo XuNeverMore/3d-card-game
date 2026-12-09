@@ -566,3 +566,33 @@ describe('牌库作为卡牌数据的唯一真相来源', () => {
     spy.mockRestore();
   });
 });
+
+describe('卡牌介绍短展示', () => {
+  it('briefIntro 只取前几句且保留完整句尾', async () => {
+    const { briefIntro } = await import('../src/core/cardText');
+    const text = '第一句。第二句！第三句？第四句。';
+    expect(briefIntro(text)).toBe('第一句。第二句！');
+    expect(briefIntro(text, 1)).toBe('第一句。');
+    const long = briefIntro('无标点但很长的文字'.repeat(10), 2, 10);
+    expect([...long].length).toBe(11);
+    expect(long.endsWith('…')).toBe(true);
+  });
+});
+
+describe('回归：讲解镜头不提前回位', () => {
+  it('曹操这一幕的聚焦机位持续到下一张出牌幕之前', async () => {
+    const { samples } = await import('../lib/samples.mjs');
+    const { compileTimeline } = await import('../src/core/timeline.ts');
+    const { focusPose } = await import('../src/three/cameraScript.ts');
+    const project = samples.find((s) => s.id === 'chibi')!.project as never;
+    const tl = compileTimeline(project);
+    const fp = focusPose(16 / 9);
+    const dist = (t: number) => {
+      const c = tl.stateAt(t).camera;
+      return Math.hypot(c.px - fp.px, c.py - fp.py, c.pz - fp.pz);
+    };
+    expect(dist(9.5)).toBeLessThan(0.05);
+    expect(dist(20)).toBeLessThan(0.05);
+    expect(dist(25.3)).toBeLessThan(0.05);
+  });
+});

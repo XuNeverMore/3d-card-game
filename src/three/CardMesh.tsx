@@ -119,7 +119,7 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
     return {
       frontTex: tex,
       backTex: back,
-      sideMat: new THREE.MeshStandardMaterial({ color: '#20201c', roughness: 0.7, metalness: 0.35 }),
+      sideMat: new THREE.MeshStandardMaterial({ color: '#20201c', roughness: 0.7, metalness: 0.35, fog: false }),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [card.id, card.name, card.kind, card.summary, card.details, card.stats, card.subtitle, card.tags, card.era, card.color, card.caption, renderCard.portrait, renderCard.video, styleId, palette, portraitTick, artTick, focusActive]);
@@ -136,8 +136,10 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
     const front = new THREE.MeshStandardMaterial({
       map: frontTex, roughness: 0.42, metalness: 0.18, transparent: false,
       emissive: new THREE.Color('#000000'), emissiveIntensity: 0,
+      // 雾只该压环境，不该糊到卡面上：浓雾天气里卡片仍要看得清
+      fog: false,
     });
-    const back = new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.6, metalness: 0.2 });
+    const back = new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.6, metalness: 0.2, fog: false });
     // 材质顺序: +x, -x, +y, -y, +z, -z
     return [sideMat, sideMat, sideMat, sideMat, front, back];
   }, [frontTex, backTex, sideMat]);
@@ -169,7 +171,7 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
   }, []);
 
   // 每帧读取时间轴状态，不使用 React 状态驱动（保证平滑）
-  useFrame((_, dt) => {
+  useFrame((state, dt) => {
     const g = group.current;
     const st = frameBus.state;
     if (!g || !st) return;
@@ -229,6 +231,8 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
     g.rotation.set(view.rx + (rx - view.rx) * k, view.ry + (ry - view.ry) * k, 0, 'YXZ');
     const lift = view.focused ? 0.02 : 0;
     g.position.y += lift;
+    // 放大讲解时轻微上下浮动，像悬在半空；幅度随聚焦权重渐入，避免普通卡阵也在飘
+    g.position.y += Math.sin(state.clock.elapsedTime * 1.35) * 0.035 * k;
     const s = view.s + (ts - view.s) * k;
     g.scale.setScalar(s);
 
@@ -339,6 +343,7 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
           transparent
           opacity={0}
           depthWrite={false}
+          fog={false}
           /* 用普通混合而不是加法混合：浅色背景（自然光的沙盘）上加法辉光会被冲掉，
              普通混合才能在任何底色上都看到“荧光边”。 */
           blending={THREE.NormalBlending}

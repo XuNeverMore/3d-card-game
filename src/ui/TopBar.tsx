@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useStudio } from '../store';
 import { fmt } from '../three/StageView';
+import { BrandHome } from './BrandHome';
 import { saveProject } from './saveShortcut';
 
 interface Props {
@@ -33,10 +34,7 @@ export function TopBar({ tab, onTab, onHome, home = false }: Props) {
   if (home) {
     return (
       <div className="topbar">
-        <div className="brand">
-          <span className="brand-mark">史卡</span>
-          <span className="brand-en">Stagecraft</span>
-        </div>
+        <BrandHome />
         <button className="btn" onClick={() => setPanel('agentOpen', true)} title="粘贴脚本，调用 agent 自动分镜 (Ctrl+G)">
           ✦ AI 拆解
         </button>
@@ -49,12 +47,7 @@ export function TopBar({ tab, onTab, onHome, home = false }: Props) {
 
   return (
     <div className="topbar">
-      <div className="brand">
-        <span className="brand-mark">史卡</span>
-        <span className="brand-en">Stagecraft</span>
-      </div>
-
-      {onHome && <button className="btn" disabled={recording} onClick={onHome}>← 首页</button>}
+      <BrandHome onNavigate={onHome} />
 
       <input
         className="title-input"

@@ -193,7 +193,7 @@ function GroundFog({ strength }: { strength: number }) {
       m.position.x = l.x + Math.sin(t * l.speed + l.phase) * 3.2;
       m.position.z = l.z + Math.cos(t * l.speed * 0.8 + l.phase) * 2.4;
       const mat = m.material as THREE.MeshBasicMaterial;
-      mat.opacity = (0.1 + Math.sin(t * 0.35 + l.phase) * 0.04) * strength;
+      mat.opacity = (0.055 + Math.sin(t * 0.35 + l.phase) * 0.02) * strength;
     });
   });
 
@@ -207,7 +207,7 @@ function GroundFog({ strength }: { strength: number }) {
           position={[l.x, l.y, l.z]}
         >
           <planeGeometry args={[l.s, l.s]} />
-          <meshBasicMaterial map={tex} transparent opacity={0.12} depthWrite={false} color="#cdd6cf" />
+          <meshBasicMaterial map={tex} transparent opacity={0.08} depthWrite={false} color="#cdd6cf" fog={false} />
         </mesh>
       ))}
     </group>
