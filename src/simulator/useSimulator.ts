@@ -20,9 +20,10 @@ function newCard(card: Card, overrides?: Partial<Omit<SimCard, 'id' | 'card'>>):
   return {
     id: id(),
     card,
-    // 初始位置在舞台中心（x=0, z=0），y 抬到视线高度（卡牌中心 y=1.2，卡底略高于地表），避免被地形遮挡而看不见卡片
+    // 初始位置在舞台上方（x=0, y=3, z=0），不与地形/舞台重叠，避免卡片被地形遮挡而看不见
     // 正面朝相机（rx=0），避免平躺导致从俯视相机只看到边面
-    x: 0, y: 1.2, z: 0,
+    // 3D 坐标原点在舞台中央（x=0, z=0）
+    x: 0, y: 3, z: 0,
     rx: 0, ry: 0, rz: 0,
     s: 1, o: 1,
     selected: false,
