@@ -1559,3 +1559,14 @@ body.recording { background: #000; }
 @media (max-width: 520px) {
   .sim-effect-choice-grid { grid-template-columns: 1fr; }
 }
+
+.sim-autosave-status {
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.sim-autosave-status.saved { color: #93b88f; }
+.sim-autosave-status.error { color: #e48b76; }
+@media (max-width: 620px) {
+  .sim-autosave-status { display: none; }
+}

@@ -140,7 +140,11 @@ export function Simulator({
   const [dragCardId, setDragCardId] = useState<string | null>(null);
   const [saveTitle, setSaveTitle] = useState('');
   const [tempHydrated, setTempHydrated] = useState(false);
+  const [autoSaveStatus, setAutoSaveStatus] = useState<'loading' | 'saved' | 'error'>('loading');
   const hasInitialState = useRef(Boolean(initialState)).current;
+  const tempHydratedRef = useRef(false);
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
 
   const canvasWrapRef = useRef<HTMLDivElement>(null);
   const bgTextureRef = useRef<THREE.Texture | null>(null);
@@ -202,6 +206,7 @@ export function Simulator({
     } catch (err) {
       console.warn('[Simulator] 自动临时存档读取失败', err);
     } finally {
+      tempHydratedRef.current = true;
       setTempHydrated(true);
     }
   }, [hasInitialState, loadStateAction]);
@@ -226,10 +231,26 @@ export function Simulator({
     if (!tempHydrated) return;
     try {
       localStorage.setItem(SIM_TEMP_KEY, JSON.stringify({ updatedAt: new Date().toISOString(), state }));
+      setAutoSaveStatus('saved');
     } catch (err) {
       console.warn('[Simulator] 自动临时存档写入失败', err);
+      setAutoSaveStatus('error');
     }
   }, [state, tempHydrated]);
+
+  /* ---------- 页面刷新/关闭时兜底写入最新已提交状态 ---------- */
+  useEffect(() => {
+    const saveOnExit = () => {
+      if (!tempHydratedRef.current) return;
+      try {
+        localStorage.setItem(SIM_TEMP_KEY, JSON.stringify({ updatedAt: new Date().toISOString(), state: latestStateRef.current }));
+      } catch (err) {
+        console.warn('[Simulator] 离开页面时临时存档失败', err);
+      }
+    };
+    window.addEventListener('pagehide', saveOnExit);
+    return () => window.removeEventListener('pagehide', saveOnExit);
+  }, []);
 
   /* ---------- 从牌库导入卡牌（入菜单，不直接上舞台） ---------- */
   const loadLibrary = useCallback(async () => {
@@ -358,6 +379,9 @@ export function Simulator({
           ← 返回首页
         </button>
         <span className="spacer" />
+        <span className={`sim-autosave-status ${autoSaveStatus}`} role="status">
+          {autoSaveStatus === 'loading' ? '自动存档准备中…' : autoSaveStatus === 'saved' ? '✓ 已自动保存' : '自动保存失败'}
+        </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <input
             ref={jsonInputRef}
