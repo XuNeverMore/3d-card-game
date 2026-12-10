@@ -26,6 +26,8 @@ interface CardMeshProps {
   card: Card;
   /** 舞台实例 ID；同一张牌库卡牌可多次放上舞台，每个实例必须独立匹配位姿 */
   instanceId?: string;
+  /** 是否显示卡牌外侧的荧光叠加层；模拟器可关闭，避免出现附着的半透明区域 */
+  showGlow?: boolean;
   palette: PaletteId;
   hovered: boolean;
   selected: boolean;
@@ -37,7 +39,7 @@ interface CardMeshProps {
   focusPose: { x: number; y: number; z: number; rx: number; ry: number; s: number; glow: number } | null;
 }
 
-export function CardMesh({ card, instanceId, palette, hovered, selected, onHover, onSelect, onInfo, focusPose }: CardMeshProps) {
+export function CardMesh({ card, instanceId, showGlow = true, palette, hovered, selected, onHover, onSelect, onInfo, focusPose }: CardMeshProps) {
   const group = useRef<THREE.Group>(null);
   // 讲解位姿也要插值，否则从时间轴切到讲解的瞬间卡片会瞬移
   const focused = useRef({ active: false, t: 0 });
@@ -289,7 +291,7 @@ export function CardMesh({ card, instanceId, palette, hovered, selected, onHover
     bm.opacity = alpha;
 
     // 荧光边缘：讲解 / 选中时贴着卡牌轮廓亮起（不是铺满整张卡的方块背光）
-    if (glowRef.current) {
+    if (showGlow && glowRef.current) {
       const gm = glowRef.current.material as THREE.MeshBasicMaterial;
       // 讲解/双击 ⓘ 时最亮；时间轴里的砸卡(slam)只留一点点边缘闪光，不能再糊成一块
       const target = Math.max(want ? 0.92 : 0, Math.min(0.34, glow * 0.22), hovered ? 0.3 : 0, selected ? 0.2 : 0);
@@ -354,21 +356,21 @@ export function CardMesh({ card, instanceId, palette, hovered, selected, onHover
           onInfo(instanceId ?? card.id);
         }}
       />
-      {/* 荧光边缘：贴图长宽比与卡面一致，四周各留一圈光带，所以平面按光带比例放大 */}
-      <mesh ref={glowRef} position={[0, 0, THICK * 0.8]} renderOrder={1}>
-        <planeGeometry args={[W * (1 + GLOW_BAND * 2), H * (1 + GLOW_BAND * 2)]} />
-        <meshBasicMaterial
-          map={glowTex.current}
-          transparent
-          opacity={0}
-          depthWrite={false}
-          fog={false}
-          /* 用普通混合而不是加法混合：浅色背景（自然光的沙盘）上加法辉光会被冲掉，
-             普通混合才能在任何底色上都看到“荧光边”。 */
-          blending={THREE.NormalBlending}
-          toneMapped={false}
-        />
-      </mesh>
+      {/* 可选荧光边缘叠加层；舞台模拟器关闭此层，避免卡面上出现半透明附着区域 */}
+      {showGlow && (
+        <mesh ref={glowRef} position={[0, 0, THICK * 0.8]} renderOrder={1}>
+          <planeGeometry args={[W * (1 + GLOW_BAND * 2), H * (1 + GLOW_BAND * 2)]} />
+          <meshBasicMaterial
+            map={glowTex.current}
+            transparent
+            opacity={0}
+            depthWrite={false}
+            fog={false}
+            blending={THREE.NormalBlending}
+            toneMapped={false}
+          />
+        </mesh>
+      )}
     </group>
   );
 }
