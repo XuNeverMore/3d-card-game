@@ -28,12 +28,14 @@ import { useSimulator } from './useSimulator';
 import { SceneSimulator } from './SceneSimulator';
 import { SimulatorControls } from './SimulatorControls';
 import type { Card } from '../core/schema';
-import type { SimulatorState } from './types';
+import { DEFAULT_SIM_STATE, type SimulatorState } from './types';
 import { api } from '../api';
 import { useRouter } from 'next/navigation';
 
 /** localStorage 键前缀：模拟器存档 */
 const SIM_LS_PREFIX = 'stagecraft.sim.v1.';
+/** 自动临时存档：不显示在用户的命名存档列表中 */
+const SIM_TEMP_KEY = 'stagecraft.sim.temp.v1';
 
 function simLsKey(id: string) { return `${SIM_LS_PREFIX}${id}`; }
 
@@ -137,6 +139,8 @@ export function Simulator({
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [dragCardId, setDragCardId] = useState<string | null>(null);
   const [saveTitle, setSaveTitle] = useState('');
+  const [tempHydrated, setTempHydrated] = useState(false);
+  const hasInitialState = useRef(Boolean(initialState)).current;
 
   const canvasWrapRef = useRef<HTMLDivElement>(null);
   const bgTextureRef = useRef<THREE.Texture | null>(null);
@@ -172,6 +176,36 @@ export function Simulator({
     };
   }, [state.env.stageTexture]);
 
+  /* ---------- 自动临时存档恢复（显式传入 initialState 时由调用方优先控制） ---------- */
+  useEffect(() => {
+    try {
+      if (!hasInitialState) {
+        const raw = localStorage.getItem(SIM_TEMP_KEY);
+        if (raw) {
+          const payload = JSON.parse(raw) as { state?: Partial<SimulatorState> };
+          if (payload.state) {
+            const saved = payload.state;
+            const restored: SimulatorState = {
+              ...DEFAULT_SIM_STATE,
+              ...saved,
+              env: { ...DEFAULT_SIM_STATE.env, ...saved.env },
+              camera: { ...DEFAULT_SIM_STATE.camera, ...saved.camera },
+              cards: saved.cards ?? [],
+              libraryCards: saved.libraryCards ?? [],
+              texts: saved.texts ?? [],
+              effects: saved.effects ?? [],
+            };
+            loadStateAction(restored);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[Simulator] 自动临时存档读取失败', err);
+    } finally {
+      setTempHydrated(true);
+    }
+  }, [hasInitialState, loadStateAction]);
+
   /* ---------- 首页点击存档后恢复状态 ---------- */
   useEffect(() => {
     // 通过 sessionStorage 传递待加载的存档 id（首页点击存档后设置）
@@ -186,6 +220,16 @@ export function Simulator({
       }
     } catch { /* ignore */ }
   }, [loadStateAction]);
+
+  /* ---------- 每次编辑后立即更新自动临时存档 ---------- */
+  useEffect(() => {
+    if (!tempHydrated) return;
+    try {
+      localStorage.setItem(SIM_TEMP_KEY, JSON.stringify({ updatedAt: new Date().toISOString(), state }));
+    } catch (err) {
+      console.warn('[Simulator] 自动临时存档写入失败', err);
+    }
+  }, [state, tempHydrated]);
 
   /* ---------- 从牌库导入卡牌（入菜单，不直接上舞台） ---------- */
   const loadLibrary = useCallback(async () => {
@@ -377,13 +421,20 @@ export function Simulator({
             preserveDrawingBuffer: true,
             powerPreference: 'high-performance',
           }}
-          camera={{ position: [0, 12, 14], fov: 34 }}
+          camera={{
+            position: [state.camera.px, state.camera.py, state.camera.pz],
+            fov: state.camera.fov,
+          }}
         >
           <SceneSimulator
             state={state}
             backgroundTexture={bgTextureRef.current ?? undefined}
-            onCardClick={onCardClick}
+            onCardClick={(cardId) => {
+              selectCard(cardId);
+              onCardClick?.(cardId);
+            }}
             onCardDoubleClick={onCardDoubleClick}
+            onCameraChange={(camera) => setCamera(camera)}
           />
         </Canvas>
 

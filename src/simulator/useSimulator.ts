@@ -14,7 +14,7 @@ import type {
 import { DEFAULT_SIM_STATE } from './types';
 
 let nextId = 0;
-function id() { return `sim-${++nextId}`; }
+function id() { return `sim-${Date.now().toString(36)}-${(++nextId).toString(36)}`; }
 
 function newCard(card: Card, overrides?: Partial<Omit<SimCard, 'id' | 'card'>>): SimCard {
   return {

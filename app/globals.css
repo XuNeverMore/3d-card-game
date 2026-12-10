@@ -1485,3 +1485,61 @@ body.recording { background: #000; }
 /* 对象属性：从舞台移除按钮占满 */
 .sim-field button { width: 100%; }
 
+
+/* 选中卡牌后的特效选择器：固定居中显示，不受控制面板裁剪 */
+.sim-effect-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(4, 5, 8, 0.72);
+  backdrop-filter: blur(5px);
+}
+.sim-effect-modal {
+  width: min(520px, 100%);
+  max-height: min(78vh, 640px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+}
+.sim-effect-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.sim-effect-modal-header strong { color: var(--text); font-size: 15px; }
+.sim-effect-modal-header p { margin: 6px 0 0; color: var(--text-faint); font-size: 12px; }
+.sim-effect-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 16px;
+}
+.sim-effect-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+.sim-effect-choice:hover { border-color: var(--accent); background: var(--panel-3); }
+.sim-effect-choice-title { font-weight: 700; font-size: 13px; }
+.sim-effect-choice-kind { color: var(--accent); font-size: 10px; letter-spacing: 1px; }
+.sim-effect-choice-hint { color: var(--text-faint); font-size: 11px; line-height: 1.5; }
+@media (max-width: 520px) {
+  .sim-effect-choice-grid { grid-template-columns: 1fr; }
+}

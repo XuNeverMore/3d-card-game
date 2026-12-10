@@ -11,7 +11,7 @@
  */
 
 import { useCallback, useState } from 'react';
-import type { Card } from '../core/schema';
+import { EFFECT_META, type Card } from '../core/schema';
 import type {
   SimulatorState, SimStageEnv, SimCamera, SimCard, SimText, SimEffect,
   TerrainId, WeatherId, TimeOfDay, PaletteId, EffectId,
@@ -37,6 +37,8 @@ const PALLETTES: { id: PaletteId; label: string }[] = [
   { id: 'jade', label: '青玉' }, { id: 'gold', label: '鎏金' },
   { id: 'slate', label: '玄铁' }, { id: 'violet', label: '紫夜' },
 ];
+const CARD_EFFECTS: EffectId[] = ['fire', 'smoke'];
+
 const EFFECTS: { id: EffectId; label: string }[] = [
   { id: 'rain', label: '雨' }, { id: 'storm', label: '暴风雨' },
   { id: 'snow', label: '雪' }, { id: 'fog', label: '雾' },
@@ -112,6 +114,7 @@ export function SimulatorControls({
   } = rest;
 
   const [libraryPickerOpen, setLibraryPickerOpen] = useState(false);
+  const [effectPickerOpen, setEffectPickerOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [stageSubTab, setStageSubTab] = useState<StageSubTab>('env');
 
@@ -165,6 +168,14 @@ export function SimulatorControls({
   const handleRemoveSelectedCard = useCallback(() => {
     if (state.selectedCardId) removeFromStage(state.selectedCardId);
   }, [state.selectedCardId, removeFromStage]);
+
+  const applyCardEffect = useCallback((effect: EffectId) => {
+    if (!selectedCard) return;
+    const existing = state.effects.find((item) => item.target === selectedCard.id && item.effect === effect);
+    if (existing) setEffect(existing.id, { visible: true, strength: existing.strength || 0.7 });
+    else addEffect({ effect, strength: 0.7, target: selectedCard.id, visible: true });
+    setEffectPickerOpen(false);
+  }, [selectedCard, state.effects, addEffect, setEffect]);
 
   const libraryCards = state.libraryCards;
   const stageCards = state.cards;
@@ -278,6 +289,23 @@ export function SimulatorControls({
                 if (!Number.isNaN(v)) { setCard(state.selectedCardId!, { o: Math.min(1, Math.max(0, v)) }); selectCard(state.selectedCardId!); }
               }}
             />
+          </div>
+          <div className="sim-field" style={{ gridColumn: '1/-1' }}>
+            <label>卡牌特效</label>
+            <button className="btn small" onClick={() => setEffectPickerOpen(true)}>
+              + 添加卡牌特效
+            </button>
+            {state.effects.filter((effect) => effect.target === c.id).map((effect) => (
+              <div key={effect.id} className="sim-effect-item">
+                <span>{EFFECT_META[effect.effect].label}</span>
+                <input
+                  type="range" min="0" max="1" step="0.05"
+                  value={effect.strength}
+                  onChange={(event) => setEffect(effect.id, { strength: Number(event.target.value) })}
+                />
+                <button className="btn small danger" onClick={() => removeEffect(effect.id)}>×</button>
+              </div>
+            ))}
           </div>
           <div className="sim-field" style={{ gridColumn: '1/-1' }}>
             <button
@@ -716,6 +744,30 @@ export function SimulatorControls({
 
       {/* 属性编辑器 */}
       {attrMode === 'object' ? renderObjectAttrs() : renderStageAttrs()}
+
+      {/* 卡牌特效浮层：在画面中央选择并应用到当前选中卡牌 */}
+      {effectPickerOpen && selectedCard && (
+        <div className="sim-effect-modal-overlay" onClick={() => setEffectPickerOpen(false)}>
+          <div className="sim-effect-modal" onClick={(event) => event.stopPropagation()}>
+            <header className="sim-effect-modal-header">
+              <div>
+                <strong>为「{selectedCard.card.name}」添加特效</strong>
+                <p>选择后将特效绑定到当前卡牌，可在对象属性中调整强度。</p>
+              </div>
+              <button className="btn small ghost" onClick={() => setEffectPickerOpen(false)}>关闭</button>
+            </header>
+            <div className="sim-effect-choice-grid">
+              {CARD_EFFECTS.map((effect) => (
+                <button key={effect} className="sim-effect-choice" onClick={() => applyCardEffect(effect)}>
+                  <span className="sim-effect-choice-title">{EFFECT_META[effect].label}</span>
+                  <span className="sim-effect-choice-kind">{EFFECT_META[effect].kind}</span>
+                  <span className="sim-effect-choice-hint">{EFFECT_META[effect].hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 牌库导入浮层（覆盖整个面板） */}
       {libraryPickerOpen && renderLibraryPicker()}

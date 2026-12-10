@@ -37,6 +37,8 @@ type SceneSimulatorProps = {
   onCardClick?: (cardId: string) => void;
   /** 卡牌双击时的回调（进入聚焦/放大） */
   onCardDoubleClick?: (cardId: string) => void;
+  /** 轨道相机交互结束后同步相机到状态，供临时存档恢复 */
+  onCameraChange?: (camera: Pick<SimulatorState['camera'], 'px' | 'py' | 'pz' | 'tx' | 'ty' | 'tz'>) => void;
 };
 
 const _look = new THREE.Vector3();
@@ -46,7 +48,7 @@ const noop = () => {};
 // 所以用一个本地时钟避免读取 null。
 let simTime = 0;
 
-export function SceneSimulator({ state, backgroundTexture, onCardClick = noop, onCardDoubleClick = noop }: SceneSimulatorProps) {
+export function SceneSimulator({ state, backgroundTexture, onCardClick = noop, onCardDoubleClick = noop, onCameraChange }: SceneSimulatorProps) {
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const gl = useThree((s) => s.gl);
@@ -66,6 +68,17 @@ export function SceneSimulator({ state, backgroundTexture, onCardClick = noop, o
   useEffect(() => {
     scene.background = backgroundTexture ?? null;
   }, [backgroundTexture, scene]);
+
+  // 轨道模式下，初次恢复存档/切换到轨道模式时将持久化相机位姿应用到真实相机
+  useEffect(() => {
+    if (!state.camera.orbit) return;
+    camera.position.set(state.camera.px, state.camera.py, state.camera.pz);
+    _look.set(state.camera.tx, state.camera.ty, state.camera.tz);
+    camera.lookAt(_look);
+    camera.fov = state.camera.fov;
+    camera.updateProjectionMatrix();
+  }, [camera, state.camera.orbit, state.camera.px, state.camera.py, state.camera.pz,
+    state.camera.tx, state.camera.ty, state.camera.tz, state.camera.fov]);
 
   // 每帧把模拟器状态写入 frameBus，供 CardMesh / EffectLayer 读取
   useFrame((_, dt) => {
@@ -264,17 +277,36 @@ export function SceneSimulator({ state, backgroundTexture, onCardClick = noop, o
       ))}
 
       {/* 粒子特效（天气/环境/战场） */ }
-      <EffectLayer instances={[]} />
+      <EffectLayer instances={state.effects.filter((e) => e.visible).map((e) => ({
+        key: e.id,
+        effect: e.effect,
+        intensity: e.strength,
+        strength: e.strength,
+        target: e.target,
+        color: e.color,
+      }))} />
 
-      {/* 可选轨道控制器：用户可自行拖拽视角 */ }
+      {/* 可选轨道控制器：相机交互结束后保存位置与注视点 */}
       {state.camera.orbit && (
         <OrbitControls
-          target={[0, 0.4, 0]}
+          target={[state.camera.tx, state.camera.ty, state.camera.tz]}
           enableDamping
           dampingFactor={0.08}
           maxPolarAngle={Math.PI / 2.05}
           minDistance={2}
           maxDistance={40}
+          onEnd={(event) => {
+            if (!event) return;
+            const controls = event.target as unknown as { object: THREE.Camera; target: THREE.Vector3 };
+            onCameraChange?.({
+              px: controls.object.position.x,
+              py: controls.object.position.y,
+              pz: controls.object.position.z,
+              tx: controls.target.x,
+              ty: controls.target.y,
+              tz: controls.target.z,
+            });
+          }}
         />
       )}
 
