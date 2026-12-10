@@ -5,7 +5,7 @@
  * 可独立替换或定制：只需提供同形状的 state/actions 即可。
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { Card } from '../core/schema';
 import type {
   SimulatorState, SimStageEnv, SimCamera, SimCard, SimText, SimEffect,
@@ -41,9 +41,28 @@ const EFFECTS: { id: EffectId; label: string }[] = [
   { id: 'lightning', label: '闪电' }, { id: 'banners', label: '战旗' },
 ];
 
+const chip = (id: string, label: string, active: boolean, onClick: () => void) => (
+  <button
+    className={`chip ${active ? 'on' : ''}`}
+    onClick={onClick}
+    title={label}
+  >
+    {label}
+  </button>
+);
+
 type SimulatorControlsProps = {
   state: SimulatorState;
-  onImportCard: (file: File) => Promise<void>;
+  /** 从牌库导入：选中某张卡牌后调用 */
+  importFromLibrary: (card: Card) => void;
+  /** 加载牌库列表 */
+  loadLibrary: () => void;
+  /** 牌库加载中标志 */
+  importingFromLibrary: boolean;
+  /** 已加载的牌库卡牌扁平列表 */
+  libraryDecks: { deckId: string; deckTitle: string; card: Card }[];
+  /** 牌库加载错误 */
+  libraryError: string | null;
   onCardClick?: (cardId: string) => void;
   onCardDoubleClick?: (cardId: string) => void;
   // actions（由 Simulator 通过 useSimulator 提供）
@@ -64,17 +83,7 @@ type SimulatorControlsProps = {
   reset: () => void;
 };
 
-const chip = (id: string, label: string, active: boolean, onClick: () => void) => (
-  <button
-    className={`chip ${active ? 'on' : ''}`}
-    onClick={onClick}
-    title={label}
-  >
-    {label}
-  </button>
-);
-
-export function SimulatorControls({ state, onImportCard, onCardClick, onCardDoubleClick, ...rest }: SimulatorControlsProps) {
+export function SimulatorControls({ state, importFromLibrary, loadLibrary, importingFromLibrary, libraryDecks, libraryError, onCardClick, onCardDoubleClick, ...rest }: SimulatorControlsProps) {
   const {
     addCard, removeCard, setCard, selectCard,
     setEnv, setCamera, addText, removeText, setText,
@@ -82,46 +91,51 @@ export function SimulatorControls({ state, onImportCard, onCardClick, onCardDoub
     setPlaying, setSpeed, reset,
   } = rest;
 
-  const [importing, setImporting] = useState(false);
-  const textureFileRef = useRef<HTMLInputElement>(null);
-
-  const handleImportFile = useCallback(async (file: File) => {
-    setImporting(true);
-    try {
-      await onImportCard(file);
-    } finally {
-      setImporting(false);
-    }
-  }, [onImportCard]);
+  const [importingImage, setImportingImage] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
 
   const handleImportImage = useCallback(async (file: File) => {
-    const url = URL.createObjectURL(file);
-    const card: Card = {
-      id: `import-${Date.now()}`,
-      kind: 'person',
-      name: file.name.replace(/\.[^/.]+$/, ''),
-      portrait: url,
-      summary: '导入的卡牌',
-      details: '',
-      stats: [],
-      tags: [],
-    };
-    addCard(card);
-    selectCard(card.id);
-    URL.revokeObjectURL(url);
+    if (!file.type.startsWith('image/')) return;
+    setImportingImage(true);
+    try {
+      const url = URL.createObjectURL(file);
+      const card: Card = {
+        id: `import-${Date.now()}`,
+        kind: 'person',
+        name: file.name.replace(/\.[^/.]+$/, ''),
+        portrait: url,
+        summary: '导入的卡牌',
+        details: '',
+        stats: [],
+        tags: [],
+      };
+      addCard(card);
+      selectCard(card.id);
+      URL.revokeObjectURL(url);
+    } finally {
+      setImportingImage(false);
+    }
   }, [addCard, selectCard]);
 
   const handleDrop = useCallback(async (e: React.DragEvent) => {
     e.preventDefault();
     const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
-    if (files.length) await handleImportFile(files[0]);
-  }, [handleImportFile]);
+    if (files.length) await handleImportImage(files[0]);
+  }, [handleImportImage]);
 
   const removeSelectedCard = useCallback(() => {
     if (state.selectedCardId) removeCard(state.selectedCardId);
   }, [state.selectedCardId, removeCard]);
 
   const selectedCard = state.cards.find((c) => c.id === state.selectedCardId);
+
+  // 牌库按类型分组展示
+  const decksById = new Map<string, { deckId: string; deckTitle: string; cards: Card[] }>();
+  for (const item of libraryDecks) {
+    let g = decksById.get(item.deckId);
+    if (!g) { g = { deckId: item.deckId, deckTitle: item.deckTitle, cards: [] }; decksById.set(item.deckId, g); }
+    g.cards.push(item.card);
+  }
 
   return (
     <div
@@ -141,32 +155,86 @@ export function SimulatorControls({ state, onImportCard, onCardClick, onCardDoub
         <button className="btn small danger" onClick={reset} title="重置">重置</button>
       </div>
 
-      {/* 卡牌导入与管理 */}
+      {/* 卡牌导入：从牌库导入 / 导入本地图片 */}
       <section className="sim-section">
         <div className="sim-section-head">卡牌</div>
         <div className="sim-dropzone" onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
-          <p>将卡牌图片拖到这里，或点击导入</p>
-          <input
-            type="file"
-            accept="image/*"
-            multiple
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void handleImportImage(f);
-            }}
-          />
-          <button className="btn small" onClick={() => (document.querySelector('input[type=file]') as HTMLInputElement)?.click()}>
-            {importing ? '导入中…' : '导入图片'}
-          </button>
-          <button
-            className="btn small danger"
-            onClick={removeSelectedCard}
-            disabled={!state.selectedCardId}
-          >
-            移除选中卡牌
-          </button>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-dim)' }}>
+              从牌库选一张卡牌加入舞台，或拖拽本地图片直接导入
+            </p>
+            <button
+              className="btn small"
+              onClick={() => { setLibraryOpen(true); void loadLibrary(); }}
+              disabled={importingFromLibrary}
+            >
+              {importingFromLibrary ? '加载牌库中…' : '从牌库导入'}
+            </button>
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleImportImage(f);
+              }}
+            />
+            <button
+              className="btn small"
+              onClick={() => (document.querySelector('input[type=file]') as HTMLInputElement)?.click()}
+              disabled={importingImage}
+            >
+              {importingImage ? '导入中…' : '导入本地图片'}
+            </button>
+            <button
+              className="btn small danger"
+              onClick={removeSelectedCard}
+              disabled={!state.selectedCardId}
+            >
+              移除选中卡牌
+            </button>
+          </div>
         </div>
+
+        {/* 牌库选择弹层 */}
+        {libraryOpen && (
+          <div className="library-picker">
+            <div className="library-picker-header">
+              <span>选择牌库卡牌</span>
+              <button className="btn small ghost" onClick={() => setLibraryOpen(false)}>关闭</button>
+            </div>
+            {libraryError && <div className="library-error">{libraryError}</div>}
+            <div className="library-deck-list">
+              {Array.from(decksById.values()).map((g) => (
+                <div key={g.deckId} className="library-deck-group">
+                  <div className="library-deck-title">{g.deckTitle}</div>
+                  <div className="library-card-grid">
+                    {g.cards.map((c) => (
+                      <div
+                        key={c.id}
+                        className="library-card-item"
+                        onClick={() => { importFromLibrary(c); setLibraryOpen(false); }}
+                        title={c.name}
+                      >
+                        <div className="library-card-item-thumb">
+                          {c.portrait ? (
+                            <img src={c.portrait} alt={c.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          ) : (
+                            <span style={{ fontSize: 24, color: 'var(--gold)' }}>〓</span>
+                          )}
+                        </div>
+                        <div className="library-card-item-name">{c.name}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {decksById.size === 0 && <div className="library-empty">牌库暂无卡牌</div>}
+            </div>
+          </div>
+        )}
+
         <div className="sim-card-list">
           {state.cards.map((c) => (
             <div
@@ -181,7 +249,7 @@ export function SimulatorControls({ state, onImportCard, onCardClick, onCardDoub
               </div>
             </div>
           ))}
-          {state.cards.length === 0 && <div className="sim-empty">暂无卡牌，导入一张开始</div>}
+          {state.cards.length === 0 && <div className="sim-empty">暂无卡牌，从牌库导入一张开始</div>}
         </div>
       </section>
 
@@ -313,26 +381,10 @@ export function SimulatorControls({ state, onImportCard, onCardClick, onCardDoub
         <div className="sim-field">
           <label>本地图片</label>
           <input
-            ref={textureFileRef}
             type="file"
             accept="image/*"
             hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (!f) return;
-              const url = URL.createObjectURL(f);
-              setEnv({ stageTexture: url });
-              // 重置 input，以便同一文件可再次被选中
-              e.target.value = '';
-            }}
           />
-          <button
-            className="btn small"
-            onClick={() => textureFileRef.current?.click()}
-            title="从本地选择一张图片作为舞台背景贴图"
-          >
-            选择本地图片
-          </button>
           {state.env.stageTexture && (
             <button
               className="btn small danger"
@@ -430,7 +482,7 @@ export function SimulatorControls({ state, onImportCard, onCardClick, onCardDoub
               checked={state.camera.orbit}
               onChange={(e) => setCamera({ orbit: e.target.checked })}
             />
-            启用轨道控制（鼠标拖拽视角）
+            启用轨道控制（鼠标左键旋转 / 右键平移 / 滚轮缩放）
           </label>
         </div>
       </section>

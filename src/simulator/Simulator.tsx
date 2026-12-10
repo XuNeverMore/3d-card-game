@@ -6,19 +6,20 @@
  *   <Simulator initialState={{ env: { timeOfDay: 'night' } }} />
  *
  * 特性：
- *   · 导入卡牌图片，在 3D 舞台上预览（卡牌边缘荧光、材质、圆角）
+ *   · 从牌库导入卡牌，在 3D 舞台上预览（卡牌边缘荧光、材质、圆角）
  *   · 舞台环境：地形（平原/山岭/江岸/海面/沙海/城池）、天气、白天黑夜、调色板
  *   · 舞台贴图：更换背景贴图，支持混合强度
- *   · 运镜：相机位置、注视点、视场角、轨道控制
+ *   · 运镜：相机位置、注视点、视场角、轨道控制（鼠标拖拽旋转、滚轮缩放）
  *   · 特效：雨/雪/雾/火焰/余烬/烟/沙尘/落叶/光尘/闪电/战旗
  *   · 文字：在舞台上添加任意文字，可调字体/颜色/大小/位置/透明度
  *   · 元素位移：选中卡牌后可调整 X/Y/Z 位置、缩放、旋转、不透明度
+ *   · 左侧控制面板可关闭；顶部提供返回首页入口
  *
  * 本组件完全独立于「项目/时间轴」体系，只依赖 React + @react-three/fiber，
  * 可直接拷贝 `src/simulator/` 目录到其他项目使用。
  */
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useSimulator } from './useSimulator';
@@ -26,6 +27,8 @@ import { SceneSimulator } from './SceneSimulator';
 import { SimulatorControls } from './SimulatorControls';
 import type { Card } from '../core/schema';
 import type { SimulatorState } from './types';
+import { api } from '../api';
+import { useRouter } from 'next/navigation';
 
 export interface SimulatorProps {
   /** 初始状态（部分覆盖默认值） */
@@ -45,6 +48,7 @@ export function Simulator({
   onCardDoubleClick,
   className,
 }: SimulatorProps) {
+  const router = useRouter();
   const {
     state,
     addCard,
@@ -64,8 +68,18 @@ export function Simulator({
     reset,
   } = useSimulator(initialState);
 
+  const [showControls, setShowControls] = useState(true);
+  const [importingFromLibrary, setImportingFromLibrary] = useState(false);
+  const [libraryDecks, setLibraryDecks] = useState<{ deckId: string; deckTitle: string; card: Card }[]>([]);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
+
   const canvasWrapRef = useRef<HTMLDivElement>(null);
   const bgTextureRef = useRef<THREE.Texture | null>(null);
+
+  /* ---------- 返回首页 ---------- */
+  const goHome = useCallback(() => {
+    router.push('/');
+  }, [router]);
 
   /* ---------- 舞台贴图：加载并设为 Three 背景 ---------- */
   useEffect(() => {
@@ -92,22 +106,29 @@ export function Simulator({
     };
   }, [state.env.stageTexture]);
 
-  /* ---------- 卡牌导入 ---------- */
-  const handleImportCard = useCallback(async (file: File) => {
-    if (!file.type.startsWith('image/')) return;
-    const url = URL.createObjectURL(file);
-    const card: Card = {
-      id: `sim-import-${Date.now()}`,
-      kind: 'person',
-      name: file.name.replace(/\.[^/.]+$/, ''),
-      portrait: url,
-      summary: '导入的卡牌',
-      details: '',
-      stats: [],
-      tags: [],
-    };
+  /* ---------- 从牌库导入卡牌 ---------- */
+  const loadLibrary = useCallback(async () => {
+    setImportingFromLibrary(true);
+    setLibraryError(null);
+    try {
+      const decks = await api.listDecks();
+      const items: { deckId: string; deckTitle: string; card: Card }[] = [];
+      for (const d of decks) {
+        for (const c of d.cards ?? []) {
+          items.push({ deckId: d.id, deckTitle: d.title, card: c });
+        }
+      }
+      setLibraryDecks(items);
+    } catch (err) {
+      setLibraryError(err instanceof Error ? err.message : '牌库加载失败');
+    } finally {
+      setImportingFromLibrary(false);
+    }
+  }, []);
+
+  const importFromLibrary = useCallback((card: Card) => {
     addCard(card);
-    URL.revokeObjectURL(url);
+    setLibraryDecks([]);
   }, [addCard]);
 
   return (
@@ -121,6 +142,25 @@ export function Simulator({
         overflow: 'hidden',
       }}
     >
+      {/* 顶部操作栏：返回首页、开关控制面板 */}
+      <header className="simulator-topbar">
+        <button
+          className="btn small ghost"
+          onClick={goHome}
+          title="返回首页"
+        >
+          ← 返回首页
+        </button>
+        <span className="spacer" />
+        <button
+          className="btn small ghost"
+          onClick={() => setShowControls((v) => !v)}
+          title={showControls ? '关闭控制面板' : '打开控制面板'}
+        >
+          {showControls ? '隐藏面板' : '显示面板'}
+        </button>
+      </header>
+
       {/* 3D 舞台画布 */}
       <div
         ref={canvasWrapRef}
@@ -194,30 +234,36 @@ export function Simulator({
         </div>
       </div>
 
-      {/* 控制面板 */}
-      <div className="simulator-controls-wrap">
-        <SimulatorControls
-          state={state}
-          onImportCard={handleImportCard}
-          onCardClick={onCardClick}
-          onCardDoubleClick={onCardDoubleClick}
-          addCard={addCard}
-          removeCard={removeCard}
-          setCard={setCard}
-          selectCard={selectCard}
-          setEnv={setEnv}
-          setCamera={setCamera}
-          addText={addText}
-          removeText={removeText}
-          setText={setText}
-          addEffect={addEffect}
-          removeEffect={removeEffect}
-          setEffect={setEffect}
-          setPlaying={setPlaying}
-          setSpeed={setSpeed}
-          reset={reset}
-        />
-      </div>
+      {/* 控制面板（可关闭） */}
+      {showControls && (
+        <div className="simulator-controls-wrap">
+          <SimulatorControls
+            state={state}
+            importFromLibrary={importFromLibrary}
+            loadLibrary={loadLibrary}
+            importingFromLibrary={importingFromLibrary}
+            libraryDecks={libraryDecks}
+            libraryError={libraryError}
+            onCardClick={onCardClick}
+            onCardDoubleClick={onCardDoubleClick}
+            addCard={addCard}
+            removeCard={removeCard}
+            setCard={setCard}
+            selectCard={selectCard}
+            setEnv={setEnv}
+            setCamera={setCamera}
+            addText={addText}
+            removeText={removeText}
+            setText={setText}
+            addEffect={addEffect}
+            removeEffect={removeEffect}
+            setEffect={setEffect}
+            setPlaying={setPlaying}
+            setSpeed={setSpeed}
+            reset={reset}
+          />
+        </div>
+      )}
     </div>
   );
 }
