@@ -768,3 +768,152 @@ body.recording { background: #000; }
   0%, 100% { opacity: .55; transform: scale(.99); }
   50% { opacity: 1; transform: scale(1.01); }
 }
+
+/* ============================================================
+ * 舞台模拟器 (Stage Simulator) 样式
+ * 独立于主工作台，供 Simulator 组件使用
+ * ============================================================ */
+
+/* 顶部控制条 */
+.sim-controls-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.sim-controls-title {
+  margin: 0;
+  font-size: 14px;
+  font-family: var(--font-serif);
+  letter-spacing: 1.5px;
+  color: var(--gold-bright);
+}
+
+/* 节 */
+.sim-section {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.sim-section:last-child { border-bottom: none; }
+.sim-section-head {
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  margin-bottom: 8px;
+  font-family: var(--font-sans);
+}
+
+/* 卡牌导入投放区 */
+.sim-dropzone {
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+  background: var(--panel-2);
+  margin-bottom: 8px;
+  cursor: pointer;
+  transition: border-color .15s;
+}
+.sim-dropzone:hover { border-color: var(--gold); }
+.sim-dropzone p { margin: 0 0 8px; font-size: 12px; color: var(--text-dim); }
+
+/* 卡牌列表 */
+.sim-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sim-card-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: var(--panel-2);
+  cursor: pointer;
+  font-size: 12px;
+  transition: all .15s;
+}
+.sim-card-item:hover { border-color: var(--line); background: var(--panel-3); }
+.sim-card-item.sel { border-color: var(--gold); background: #241d12; }
+.sim-card-item-name { font-weight: 600; color: var(--text); min-width: 110px; }
+.sim-card-item-pos { font-size: 10.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.sim-empty { font-size: 12px; color: var(--text-faint); text-align: center; padding: 8px; }
+
+/* 网格表单 */
+.sim-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.sim-field { display: flex; flex-direction: column; gap: 4px; }
+.sim-field label { font-size: 10px; color: var(--text-faint); }
+.sim-checkbox-label { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-dim); cursor: pointer; }
+.sim-checkbox-label input { width: 16px; height: 16px; accent-color: var(--gold); }
+
+/* 芯片行 */
+.sim-chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+
+/* 特效条目 */
+.sim-effect-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  font-size: 12px;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+.sim-effect-item input[type=range] { flex: 1; }
+
+/* 文字列表 */
+.sim-text-list { display: flex; flex-direction: column; gap: 6px; }
+.sim-text-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+.sim-text-item-preview { font-size: 12px; }
+.sim-text-item-ctrl { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+.sim-text-item-ctrl input { width: 56px; font-size: 10.5px; }
+
+/* 控制面板外壳 */
+.simulator-controls-wrap {
+  position: absolute;
+  top: 0; bottom: 0; left: 0;
+  width: min(420px, 100%);
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+}
+.sim-controls { flex: 1; overflow-y: auto; }
+
+/* 文字覆盖层 */
+.simulator-text-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+}
+.simulator-text {
+  pointer-events: auto;
+  text-shadow: 0 1px 4px rgba(0,0,0,.6);
+}
+
+/* 画布外壳 */
+.simulator-canvas-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  outline: none;
+}

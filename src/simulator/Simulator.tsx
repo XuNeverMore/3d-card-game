@@ -1,0 +1,223 @@
+/**
+ * 舞台模拟器（Stage Simulator）—— 可复用组件
+ *
+ * 用法：
+ *   import { Simulator } from '@/src/simulator/Simulator';
+ *   <Simulator initialState={{ env: { timeOfDay: 'night' } }} />
+ *
+ * 特性：
+ *   · 导入卡牌图片，在 3D 舞台上预览（卡牌边缘荧光、材质、圆角）
+ *   · 舞台环境：地形（平原/山岭/江岸/海面/沙海/城池）、天气、白天黑夜、调色板
+ *   · 舞台贴图：更换背景贴图，支持混合强度
+ *   · 运镜：相机位置、注视点、视场角、轨道控制
+ *   · 特效：雨/雪/雾/火焰/余烬/烟/沙尘/落叶/光尘/闪电/战旗
+ *   · 文字：在舞台上添加任意文字，可调字体/颜色/大小/位置/透明度
+ *   · 元素位移：选中卡牌后可调整 X/Y/Z 位置、缩放、旋转、不透明度
+ *
+ * 本组件完全独立于「项目/时间轴」体系，只依赖 React + @react-three/fiber，
+ * 可直接拷贝 `src/simulator/` 目录到其他项目使用。
+ */
+
+import { useCallback, useEffect, useRef } from 'react';
+import { Canvas } from '@react-three/fiber';
+import * as THREE from 'three';
+import { useSimulator } from './useSimulator';
+import { SceneSimulator } from './SceneSimulator';
+import { SimulatorControls } from './SimulatorControls';
+import type { Card } from '../core/schema';
+import type { SimulatorState } from './types';
+
+export interface SimulatorProps {
+  /** 初始状态（部分覆盖默认值） */
+  initialState?: Partial<SimulatorState>;
+  /** 卡牌被点击时的回调 */
+  onCardClick?: (cardId: string) => void;
+  /** 卡牌双击时的回调（可用于进入放大/讲解模式） */
+  onCardDoubleClick?: (cardId: string) => void;
+  /** 额外的 CSS 类名 */
+  className?: string;
+}
+
+/** 舞台模拟器主组件 */
+export function Simulator({
+  initialState,
+  onCardClick,
+  onCardDoubleClick,
+  className,
+}: SimulatorProps) {
+  const {
+    state,
+    addCard,
+    removeCard,
+    setCard,
+    selectCard,
+    setEnv,
+    setCamera,
+    addText,
+    removeText,
+    setText,
+    addEffect,
+    removeEffect,
+    setEffect,
+    setPlaying,
+    setSpeed,
+    reset,
+  } = useSimulator(initialState);
+
+  const canvasWrapRef = useRef<HTMLDivElement>(null);
+  const bgTextureRef = useRef<THREE.Texture | null>(null);
+
+  /* ---------- 舞台贴图：加载并设为 Three 背景 ---------- */
+  useEffect(() => {
+    if (!state.env.stageTexture) {
+      bgTextureRef.current?.dispose();
+      bgTextureRef.current = null;
+      return;
+    }
+    const loader = new THREE.TextureLoader();
+    loader.load(
+      state.env.stageTexture,
+      (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        bgTextureRef.current = tex;
+      },
+      undefined,
+      (err) => {
+        console.warn('[Simulator] Failed to load stage texture', err);
+      },
+    );
+    return () => {
+      bgTextureRef.current?.dispose();
+      bgTextureRef.current = null;
+    };
+  }, [state.env.stageTexture]);
+
+  /* ---------- 卡牌导入 ---------- */
+  const handleImportCard = useCallback(async (file: File) => {
+    if (!file.type.startsWith('image/')) return;
+    const url = URL.createObjectURL(file);
+    const card: Card = {
+      id: `sim-import-${Date.now()}`,
+      kind: 'person',
+      name: file.name.replace(/\.[^/.]+$/, ''),
+      portrait: url,
+      summary: '导入的卡牌',
+      details: '',
+      stats: [],
+      tags: [],
+    };
+    addCard(card);
+    URL.revokeObjectURL(url);
+  }, [addCard]);
+
+  return (
+    <div
+      className={`simulator ${className ?? ''}`}
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        background: '#050505',
+        overflow: 'hidden',
+      }}
+    >
+      {/* 3D 舞台画布 */}
+      <div
+        ref={canvasWrapRef}
+        className="simulator-canvas-wrap"
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: '100%',
+          overflow: 'hidden',
+          outline: 'none',
+        }}
+        tabIndex={-1}
+      >
+        <Canvas
+          shadows
+          dpr={[1, 1.8]}
+          gl={{
+            antialias: true,
+            alpha: false,
+            preserveDrawingBuffer: true,
+            powerPreference: 'high-performance',
+          }}
+          camera={{ position: [0, 12, 14], fov: 34 }}
+        >
+          <SceneSimulator
+            state={state}
+            backgroundTexture={bgTextureRef.current ?? undefined}
+            onCardClick={onCardClick}
+            onCardDoubleClick={onCardDoubleClick}
+          />
+        </Canvas>
+
+        {/* 文字元素 DOM 层（叠加在 3D 画布之上，按屏幕百分比定位） */}
+        <div
+          className="simulator-text-overlay"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {state.texts.map((t) => (
+            <div
+              key={t.id}
+              className="simulator-text"
+              style={{
+                position: 'absolute',
+                left: `${Math.round(t.x * 10000) / 100}%`,
+                top: `${Math.round(t.y * 10000) / 100}%`,
+                transform: 'translate(-50%, -50%)',
+                fontSize: t.fontSize + 'px',
+                color: t.color,
+                fontFamily: t.fontFamily,
+                fontWeight: t.fontWeight,
+                opacity: t.opacity,
+                textAlign: t.align,
+                whiteSpace: 'nowrap',
+                pointerEvents: 'auto',
+                userSelect: 'none',
+                cursor: 'default',
+                display: t.visible ? 'block' : 'none',
+              }}
+            >
+              {t.text}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 控制面板 */}
+      <div className="simulator-controls-wrap">
+        <SimulatorControls
+          state={state}
+          onImportCard={handleImportCard}
+          onCardClick={onCardClick}
+          onCardDoubleClick={onCardDoubleClick}
+          addCard={addCard}
+          removeCard={removeCard}
+          setCard={setCard}
+          selectCard={selectCard}
+          setEnv={setEnv}
+          setCamera={setCamera}
+          addText={addText}
+          removeText={removeText}
+          setText={setText}
+          addEffect={addEffect}
+          removeEffect={removeEffect}
+          setEffect={setEffect}
+          setPlaying={setPlaying}
+          setSpeed={setSpeed}
+          reset={reset}
+        />
+      </div>
+    </div>
+  );
+}
