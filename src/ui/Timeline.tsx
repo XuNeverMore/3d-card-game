@@ -5,7 +5,9 @@ import { BEAT_META, type Beat } from '../core/schema';
 import { fmt } from '../three/StageView';
 import { beatLabel } from './beatLabel';
 
-const BASE_PX_PER_SEC = 46;
+const MIN_PX_PER_SEC = 16;
+const MAX_PX_PER_SEC = 140;
+const DEFAULT_PX_PER_SEC = 46;
 
 export function Timeline() {
   const timeline = useStudio((s) => s.timeline);
@@ -19,8 +21,9 @@ export function Timeline() {
   const [time, setTimeLocal] = useState(transport.time);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [lanes, setLanes] = useState(false);
-  // 时间刻度缩放：1 = 默认；可选 0.5 / 1.5 / 2，或「一屏显示全部」自适应容器宽度
-  const [zoom, setZoom] = useState(1);
+  // 刻度缩放：只影响时间轴的像素密度，不改变播放速度与项目数据
+  const [manualPxPerSec, setPxPerSec] = useState(DEFAULT_PX_PER_SEC);
+  // 「一屏显示全部」：按容器宽度自适应，与手动缩放二选一
   const [fitWidth, setFitWidth] = useState(false);
 
   useEffect(() => {
@@ -35,17 +38,21 @@ export function Timeline() {
 
   const duration = timeline?.duration ?? 0;
   const containerW = scrollRef.current?.clientWidth ?? 900;
-  // 「一屏显示全部」时，把全部幕的宽度压进当前可视区；否则按选定的缩放倍数展开
-  const fitPxPerSec = duration > 0 ? Math.max(12, (containerW - 160) / duration) : BASE_PX_PER_SEC;
-  const pxPerSec = fitWidth ? fitPxPerSec : BASE_PX_PER_SEC * zoom;
+  // 全览时把全部幕压进可视区；否则用手动刻度密度（两者都限制在 16~140px/s）
+  const fitPxPerSec = duration > 0
+    ? Math.max(MIN_PX_PER_SEC, Math.min(MAX_PX_PER_SEC, (containerW - 160) / duration))
+    : DEFAULT_PX_PER_SEC;
+  const pxPerSec = fitWidth ? fitPxPerSec : manualPxPerSec;
   const width = Math.max(600, duration * pxPerSec + 160);
   const ticks = useMemo(() => {
     const total = timeline?.duration ?? 0;
-    const step = total > 120 ? 15 : total > 60 ? 10 : total > 30 ? 5 : 2;
+    const base = total > 120 ? 15 : total > 60 ? 10 : total > 30 ? 5 : 2;
+    // 放大时刻度更密，缩小时更疏，避免标签挤成一团或整屏没几个刻度
+    const step = pxPerSec >= 100 ? base / 2 : pxPerSec <= 28 ? base * 2 : base;
     const out: number[] = [];
     for (let t = 0; t <= total + 0.001; t += step) out.push(t);
     return out;
-  }, [timeline?.duration]);
+  }, [timeline?.duration, pxPerSec]);
 
   // 在刻度尺上按住拖动 = 连续擦洗（比"点击一次定位一次"顺手得多）
   const onRulerDown = (e: React.PointerEvent) => {
@@ -90,7 +97,7 @@ export function Timeline() {
     if (x > view - 100 || x < cont.scrollLeft + 40) {
       cont.scrollLeft = Math.max(0, x - cont.clientWidth * 0.35);
     }
-  }, [time, playing]);
+  }, [time, playing, pxPerSec]);
 
   if (!project || !timeline) return null;
   return (
@@ -109,22 +116,15 @@ export function Timeline() {
           <option value={1.5}>1.5×</option>
           <option value={2}>2×</option>
         </select>
-        <select
-          value={fitWidth ? 'fit' : String(zoom)}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (v === 'fit') { setFitWidth(true); setZoom(1); }
-            else { setFitWidth(false); setZoom(Number(v)); }
-          }}
-          style={{ width: 150 }}
-          title="时间刻度缩放"
-        >
-          <option value="fit">一屏显示全部（自适应宽度）</option>
-          <option value="0.5">0.5× 刻度</option>
-          <option value="1">1× 刻度</option>
-          <option value="1.5">1.5× 刻度</option>
-          <option value="2">2× 刻度</option>
-        </select>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }} title="时间轴刻度缩放（不改变播放速度）">
+          <button className="btn small" onClick={() => { setFitWidth(false); setPxPerSec((v) => Math.max(MIN_PX_PER_SEC, Math.round(v / 1.25))); }} disabled={manualPxPerSec <= MIN_PX_PER_SEC && !fitWidth}>−</button>
+          <input type="range" min={MIN_PX_PER_SEC} max={MAX_PX_PER_SEC} step={2} value={manualPxPerSec}
+            aria-label="时间轴缩放" style={{ width: 84 }}
+            onChange={(e) => { setFitWidth(false); setPxPerSec(Number(e.target.value)); }} />
+          <button className="btn small" onClick={() => { setFitWidth(false); setPxPerSec((v) => Math.min(MAX_PX_PER_SEC, Math.round(v * 1.25))); }} disabled={manualPxPerSec >= MAX_PX_PER_SEC && !fitWidth}>＋</button>
+          <button className={`btn small ${fitWidth ? 'active' : ''}`} onClick={() => setFitWidth((v) => !v)} title="一屏显示全部（自适应宽度）">全览</button>
+          <span style={{ fontSize: 10, color: 'var(--text-faint)', minWidth: 46 }}>{fitWidth ? '全览' : `${pxPerSec}px/s`}</span>
+        </div>
         <button className={`btn small ${lanes ? 'active' : ''}`} onClick={() => setLanes((v) => !v)} title="按类型分轨显示">
           分轨
         </button>

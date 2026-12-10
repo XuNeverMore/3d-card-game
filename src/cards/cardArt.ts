@@ -23,6 +23,8 @@ export interface CardLike {
   color?: string;
   portrait?: string;
   stats?: { label: string; value: string }[];
+  frontInk?: InkArtConfig;
+  backInk?: InkArtConfig;
 }
 
 /** 卡面装饰：正面框（透明开窗图）、右下角装饰物。与 core/schema 的 CardStyle 字段对应 */
@@ -57,14 +59,22 @@ export interface CardArtOptions {
   image?: unknown | null;
   /** 图片装饰样式（正面框 + 右下角装饰物） */
   style?: CardStyleArt;
+  /** 水墨插画配置；没有 portrait 时用它当主视觉 */
+  ink?: InkArtConfig | null;
+  /** 动态水墨相位（秒） */
+  phase?: number;
 }
 
 // 比例与尺寸的全局定义在 core/cardMetrics.ts，这里 re-export 供既有调用方使用
 import { CARD_ASPECT, CARD_TEX_W, CARD_TEX_H, CARD_CORNER_RATIO, CARD_INNER_TOP, CARD_INNER_RIGHT, cardSize as computeCardSize } from '../core/cardMetrics';
 import {
-  DEFAULT_NAME_SEAL_INSET, MAX_NAME_SEAL_INSET,
+  DEFAULT_NAME_SEAL_INSET,
   DEFAULT_NAME_SEAL_PAD_X, DEFAULT_NAME_SEAL_PAD_Y, MIN_NAME_SEAL_PAD, MAX_NAME_SEAL_PAD,
+  type BackPresetId,
+  type InkArtConfig,
 } from '../core/schema';
+import { drawInkArt, DEFAULT_INK } from './inkArt';
+import { drawBackPreset } from './backArt';
 
 export const CARD_RATIO = CARD_ASPECT;
 /** 纹理尺寸（卡面贴图） */
@@ -177,6 +187,70 @@ export function wrapLines(ctx: any, text: string, maxW: number, maxLines = 99): 
   return out;
 }
 
+/* --------------------------- 贴片元素的几何 --------------------------- */
+
+const clampNum = (v: number | undefined, lo: number, hi: number, fallback: number) =>
+  Math.min(hi, Math.max(lo, v ?? fallback));
+
+/**
+ * 姓名印章的几何（贴图坐标系）。
+ *
+ * drawCard 与「卡面样式」页的拖拽编辑共用这一份计算 —— 页面上画出的
+ * 可拖拽框、以及拖动后写回的 insetX/insetY，都与实际渲染位置严格对齐。
+ */
+export function nameSealLayout(
+  W: number,
+  H: number,
+  style: CardStyleArt | undefined,
+  name: string,
+  hasFrameImage: boolean,
+) {
+  const padX = W * clampNum(style?.nameSealPadX, MIN_NAME_SEAL_PAD, MAX_NAME_SEAL_PAD, DEFAULT_NAME_SEAL_PAD_X);
+  const padY = W * clampNum(style?.nameSealPadY, MIN_NAME_SEAL_PAD, MAX_NAME_SEAL_PAD, DEFAULT_NAME_SEAL_PAD_Y);
+  const w = W * 0.1; // 印章宽度
+  const chars = [...name];
+  const maxH = H * 0.3;
+  // 印文宽度受左右内边距约束，高度受上下内边距与最大高度约束
+  let font = Math.floor(w - padX * 2);
+  font = Math.min(font, Math.floor((maxH - padY * 2) / Math.max(1, chars.length)));
+  font = Math.max(8, font);
+  const h = font * chars.length + padY * 2;
+  // 按内金线定位：留白由样式控制，两值相等时右上留白一致（默认值即相等）
+  // 程序化边框的内金线是四边等距的 W*0.028，与素材不同，分开处理
+  const innerTop = hasFrameImage ? W * CARD_INNER_TOP : Math.max(6, W * 0.028);
+  const innerRight = hasFrameImage ? W * CARD_INNER_RIGHT : Math.max(6, W * 0.028);
+  // 印章可以在卡面内容区里任意摆放，留白只按「整枚印章不越出卡面」夹取，
+  // 不再受右上角那点范围限制（insetX/insetY 均以卡宽为单位，Y 轴因此可超过 1）
+  const maxInsetX = Math.max(0, (W - innerRight - w) / W);
+  const maxInsetY = Math.max(0, (H - innerTop - h) / W);
+  const insetX = clampNum(style?.nameSealInsetX, 0, maxInsetX, DEFAULT_NAME_SEAL_INSET);
+  const insetY = clampNum(style?.nameSealInsetY, 0, maxInsetY, DEFAULT_NAME_SEAL_INSET);
+  // 再按像素边界夹一次，避免浮点误差把印章推出卡面（会显示成 -0.0% 这种怪值）
+  const x = Math.min(Math.max(0, W - innerRight - W * insetX - w), W - w);
+  const y = Math.min(Math.max(0, innerTop + W * insetY), H - h);
+  return {
+    x,
+    y,
+    w, h, font, padX, padY, insetX, insetY, innerTop, innerRight, maxInsetX, maxInsetY,
+  };
+}
+
+/**
+ * 右下角装饰物的几何（贴图坐标系）。
+ * @param aspect 装饰物图片的高宽比（h / w）
+ */
+export function decorationLayout(W: number, H: number, style: CardStyleArt | undefined, aspect: number) {
+  const scale = Math.min(0.8, Math.max(0.15, style?.decorationScale ?? 0.42));
+  const w = W * scale;
+  const h = w * aspect;
+  // 偏移以“右缘/底缘距卡边的比例”表示：0 贴边，越大越往左/往上；夹住避免整块被裁掉
+  const offsetX = Math.max(0, Math.min(1, style?.decorationOffsetX ?? 0));
+  const offsetY = Math.max(0, Math.min(1, style?.decorationOffsetY ?? 0));
+  const x = Math.max(0, Math.min(Math.max(0, W - w), W - w - W * offsetX));
+  const y = Math.max(0, Math.min(Math.max(0, H - h), H - h - H * offsetY));
+  return { x, y, w, h, scale, offsetX, offsetY };
+}
+
 /* ------------------------------- 主绘制 ------------------------------- */
 
 /**
@@ -226,14 +300,29 @@ export function drawCard(
   const img = (image ?? opts.image) as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number; videoWidth?: number; videoHeight?: number } | null | undefined;
   const iw = Number(img?.videoWidth ?? img?.naturalWidth ?? img?.width ?? 0);
   const ih = Number(img?.videoHeight ?? img?.naturalHeight ?? img?.height ?? 0);
-  if (img && iw > 0 && ih > 0) {
+  // 显式配置的水墨插画要盖过立绘 —— 用户在 /ink 里点了「应用到正面」就该看到它
+  const explicitInk = opts.ink !== undefined ? opts.ink : (card.frontInk ?? null);
+  if (img && iw > 0 && ih > 0 && !explicitInk) {
     // cover：图片铺满整张卡（这就是"主体是图片"）
     const scale = Math.max(artW / iw, artH / ih);
     const dw = iw * scale;
     const dh = ih * scale;
     ctx.drawImage(img as never, (artW - dw) / 2, (artH - dh) / 2, dw, dh);
   } else {
-    drawInkScene(ctx, card, kindA, rand, artW, artH, serif);
+    // 主视觉：显式配置 > 卡片自带 > 默认水墨（保持与旧版程序化水墨同一张脸）
+    const inkCfg: InkArtConfig = explicitInk ?? {
+      ...DEFAULT_INK,
+      palette: (opts.palette ?? 'ink') as InkArtConfig['palette'],
+      customColor: card.color ?? kindA,
+    };
+    drawInkArt(ctx, inkCfg, {
+      w: artW, h: artH,
+      phase: opts.phase ?? 0,
+      seed: hash(card.id + card.name),
+      glyph: card.name.slice(0, 1),
+      seal: '史',
+      frame: 'card',
+    });
     if (typeof process !== 'undefined' && process.env?.CARD_DEBUG) {
       const d = ctx.getImageData(artW / 2, artH * 0.3, 1, 1).data;
       console.log('[dbg] after ink', Array.from(d));
@@ -275,30 +364,12 @@ export function drawCard(
 
   // 姓名不再放底部名牌：改成右上角内边框内的一枚朱砂竖印。
   // 只保留姓名，副标题不画；卡面下半部完整留给画面。
-  const clampVal = (v: number | undefined, lo: number, hi: number, fallback: number) =>
-    Math.min(hi, Math.max(lo, v ?? fallback));
-  const sealInsetX = W * clampVal(style?.nameSealInsetX, 0, MAX_NAME_SEAL_INSET, DEFAULT_NAME_SEAL_INSET);
-  const sealInsetY = W * clampVal(style?.nameSealInsetY, 0, MAX_NAME_SEAL_INSET, DEFAULT_NAME_SEAL_INSET);
-  const sealPadX = W * clampVal(style?.nameSealPadX, MIN_NAME_SEAL_PAD, MAX_NAME_SEAL_PAD, DEFAULT_NAME_SEAL_PAD_X);
-  const sealPadY = W * clampVal(style?.nameSealPadY, MIN_NAME_SEAL_PAD, MAX_NAME_SEAL_PAD, DEFAULT_NAME_SEAL_PAD_Y);
-  const sealW = W * 0.1; // 印章宽度
+  const seal = nameSealLayout(W, H, style, card.name, hasFrameImage);
   const sealChars = [...card.name];
-  const maxSealH = H * 0.3;
-  // 印文宽度受左右内边距约束，高度受上下内边距与最大高度约束
-  let sealFont = Math.floor(sealW - sealPadX * 2);
-  sealFont = Math.min(sealFont, Math.floor((maxSealH - sealPadY * 2) / Math.max(1, sealChars.length)));
-  sealFont = Math.max(8, sealFont);
-  const sealH = sealFont * sealChars.length + sealPadY * 2;
-  // 按内金线定位：留白由样式控制，两值相等时右上留白一致（默认值即相等）
-  // 程序化边框的内金线是四边等距的 W*0.028，与素材不同，分开处理
-  const innerTop = hasFrameImage ? W * CARD_INNER_TOP : Math.max(6, W * 0.028);
-  const innerRight = hasFrameImage ? W * CARD_INNER_RIGHT : Math.max(6, W * 0.028);
-  const sealX = W - innerRight - sealInsetX - sealW;
-  const sealY = innerTop + sealInsetY;
 
   ctx.save();
-  roundRect(ctx, sealX, sealY, sealW, sealH, W * 0.008);
-  const sealBg = ctx.createLinearGradient(sealX, sealY, sealX, sealY + sealH);
+  roundRect(ctx, seal.x, seal.y, seal.w, seal.h, W * 0.008);
+  const sealBg = ctx.createLinearGradient(seal.x, seal.y, seal.x, seal.y + seal.h);
   sealBg.addColorStop(0, 'rgba(84,18,14,.88)');
   sealBg.addColorStop(1, 'rgba(48,10,8,.9)');
   ctx.fillStyle = sealBg;
@@ -309,7 +380,7 @@ export function drawCard(
   ctx.lineWidth = Math.max(2, W * 0.0055);
   ctx.stroke();
   const innerGap = W * 0.009;
-  roundRect(ctx, sealX + innerGap, sealY + innerGap, sealW - innerGap * 2, sealH - innerGap * 2, W * 0.004);
+  roundRect(ctx, seal.x + innerGap, seal.y + innerGap, seal.w - innerGap * 2, seal.h - innerGap * 2, W * 0.004);
   ctx.strokeStyle = 'rgba(234,198,150,.55)';
   ctx.lineWidth = Math.max(1, W * 0.002);
   ctx.stroke();
@@ -317,12 +388,12 @@ export function drawCard(
   // 竖排姓名：逐字居中，从上往下
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `700 ${sealFont}px ${serif}`;
+  ctx.font = `700 ${seal.font}px ${serif}`;
   ctx.fillStyle = '#f7e6cf';
   ctx.shadowColor = 'rgba(0,0,0,.65)';
   ctx.shadowBlur = W * 0.008;
   sealChars.forEach((ch, i) => {
-    ctx.fillText(ch, sealX + sealW / 2, sealY + sealPadY + sealFont * (i + 0.5));
+    ctx.fillText(ch, seal.x + seal.w / 2, seal.y + seal.padY + seal.font * (i + 0.5));
   });
   ctx.shadowBlur = 0;
   ctx.restore();
@@ -335,15 +406,8 @@ export function drawCard(
   const decoH = Number(decoImg?.naturalHeight ?? decoImg?.height ?? 0);
   const decoVisible = style?.decorationVisible !== false && !!decoImg && decoW > 0 && decoH > 0;
   if (decoVisible) {
-    const targetW = W * Math.min(0.8, Math.max(0.15, style?.decorationScale ?? 0.42));
-    const targetH = targetW * (decoH / decoW);
-    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-    const offX = clamp(style?.decorationOffsetX ?? 0, 0, 1);
-    const offY = clamp(style?.decorationOffsetY ?? 0, 0, 1);
-    // 偏移以“右缘/底缘距卡边的比例”表示：0 贴边，越大越往左/往上；夹住避免整块被裁掉
-    const dx = clamp(W - targetW - W * offX, 0, Math.max(0, W - targetW));
-    const dy = clamp(H - targetH - H * offY, 0, Math.max(0, H - targetH));
-    ctx.drawImage(decoImg as never, dx, dy, targetW, targetH);
+    const deco = decorationLayout(W, H, style, decoH / decoW);
+    ctx.drawImage(decoImg as never, deco.x, deco.y, deco.w, deco.h);
   }
 
   // 高光
@@ -614,19 +678,51 @@ export function drawInkScene(ctx: any, card: CardLike, color: string, rand: () =
 /* ------------------------------- 卡背 ------------------------------- */
 
 /**
- * 画卡背。`backImage` 传入透明/不透明 PNG 时直接铺满（素材按 2:3 生成），
- * 否则用程序化纹章卡背。
+ * 画卡背。优先级：水墨插画（显式应用）> 上传的卡背图 > 代码预设 > 程序化纹章。
+ *
+ * `backImage` 传入图片时直接铺满（素材按 2:3 生成）；`preset` 是样式里选的
+ * 代码预设（见 cards/backArt.ts），phase 驱动它的动画（星轨转动）。
  */
-export function drawBack(ctx: any, W = TEX_W, H = TEX_H, palette = 'ink', backImage?: unknown | null) {
+export function drawBack(
+  ctx: any,
+  W = TEX_W,
+  H = TEX_H,
+  palette = 'ink',
+  backImage?: unknown | null,
+  ink?: InkArtConfig | null,
+  phase = 0,
+  preset?: BackPresetId | null,
+  /** 该卡所属势力；传入后刻在卡背星盘中央，不传就是通用卡背 */
+  faction?: string | null,
+  /** 星盘盘面色（卡背自带）；不传则用该势力的代表色 */
+  disk?: string | null,
+) {
   const img = (backImage ?? null) as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number } | null;
   const iw = Number(img?.naturalWidth ?? img?.width ?? 0);
   const ih = Number(img?.naturalHeight ?? img?.height ?? 0);
-  if (img && iw > 0 && ih > 0) {
+  // 显式应用的水墨优先于样式卡背图（与正面「盖过立绘」的语义一致）
+  if (!ink && img && iw > 0 && ih > 0) {
     ctx.clearRect(0, 0, W, H);
     ctx.save();
     roundRect(ctx, 0, 0, W, H, W * CARD_CORNER_RATIO);
     ctx.clip();
     ctx.drawImage(img as never, 0, 0, W, H);
+    ctx.restore();
+    return;
+  }
+  if (!ink && preset && drawBackPreset(ctx, W, H, preset, phase, faction, disk)) return;
+  if (ink) {
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    roundRect(ctx, 0, 0, W, H, W * CARD_CORNER_RATIO);
+    ctx.clip();
+    drawInkArt(ctx, ink, { w: W, h: H, phase, seed: 97, frame: 'card' });
+    // 卡背压暗一点，避免正反面在沙盘上一样亮
+    const shadeBack = ctx.createLinearGradient(0, 0, W, H);
+    shadeBack.addColorStop(0, 'rgba(8,6,4,.08)');
+    shadeBack.addColorStop(1, 'rgba(8,6,4,.34)');
+    ctx.fillStyle = shadeBack;
+    ctx.fillRect(0, 0, W, H);
     ctx.restore();
     return;
   }

@@ -6,8 +6,11 @@
  * CardStyle 提供，样式级统一配置装饰物大小与显隐。项目卡片若缺主视觉或样式，会按卡片 id
  * 回查牌库并以牌库为准，保证同一张卡在牌库与项目里是同一张脸、同一套文字。
  */
-import type { Card, PaletteId, CardStyle } from '../core/schema';
-import { DEFAULT_NAME_SEAL_INSET, DEFAULT_NAME_SEAL_PAD_X, DEFAULT_NAME_SEAL_PAD_Y } from '../core/schema';
+import type { BackStyle, Card, PaletteId, CardStyle, InkArtConfig } from '../core/schema';
+import {
+  DEFAULT_NAME_SEAL_INSET, DEFAULT_NAME_SEAL_PAD_X, DEFAULT_NAME_SEAL_PAD_Y,
+  matchBackStyle, resolveBackSource,
+} from '../core/schema';
 import { CARD_RATIO, TEX_W, TEX_H, drawCard, drawBack } from '../cards/cardArt';
 import { api } from '../api';
 
@@ -19,14 +22,16 @@ const cache = new Map<string, HTMLCanvasElement>();
 const styleCache = new Map<string, CardStyle | null>();
 const styleSubs = new Set<() => void>();
 
-function cacheKey(card: Card, palette: PaletteId, styleId: string | undefined, style: CardStyle | null, width: number) {
+function cacheKey(card: Card, palette: PaletteId, styleId: string | undefined, style: CardStyle | null, width: number, ink?: InkArtConfig | null) {
   return JSON.stringify([
     width,
     card.id, card.name, card.kind, card.subtitle ?? '', card.era ?? '',
     card.summary ?? '', card.details ?? '', card.caption ?? '',
     card.color ?? '', card.portrait ?? '', palette,
     card.tags ?? [], card.stats ?? [], styleId ?? '',
+    JSON.stringify(ink ?? card.frontInk ?? null), JSON.stringify(card.backInk ?? null),
     style?.id ?? '', style?.frontFrame ?? '', style?.back ?? '',
+    style?.backPreset ?? '', style?.backMode ?? '',
     style?.decoration?.asset ?? '', style?.decoration?.scale ?? 0,
     style?.decoration?.visible ?? false,
     style?.decoration?.offsetX ?? 0, style?.decoration?.offsetY ?? 0,
@@ -46,7 +51,8 @@ export async function loadStyle(styleId: string) {
   try {
     const style = await api.getStyle(styleId);
     styleCache.set(styleId, style);
-    for (const url of [style.frontFrame, style.back, style.decoration?.asset]) {
+    // 卡背已拆走：这里只预加载正面框与装饰物
+    for (const url of [style.frontFrame, style.decoration?.asset]) {
       if (url) loadImageAsset(url);
     }
   } catch {
@@ -139,7 +145,7 @@ export function subscribeDeckStyles(fn: () => void) {
  */
 export function getCardCanvas(
   card: Card,
-  opts: { palette?: PaletteId; width?: number } = {},
+  opts: { palette?: PaletteId; width?: number; ink?: InkArtConfig | null; phase?: number; target?: HTMLCanvasElement } = {},
 ): HTMLCanvasElement {
   const palette = opts.palette ?? 'ink';
   const width = Math.max(256, Math.round(opts.width ?? TEX_W));
@@ -147,7 +153,33 @@ export function getCardCanvas(
   const source = resolveCardArt(card);
   const styleId = resolveStyleId(source);
   const style = getStyleSync(styleId);
-  const key = cacheKey(source, palette, styleId, style, width);
+  // 动态水墨：逐帧画到指定画布，不进缓存（否则每帧一张新 canvas）
+  if (opts.target) {
+    const target = opts.target;
+    const ctx = target.getContext('2d');
+    if (ctx) {
+      const portrait = source.portrait ? portraitCache.get(source.portrait) : undefined;
+      drawCard(ctx, source, {
+        palette, image: portrait ?? null, width: target.width,
+        ink: opts.ink !== undefined ? opts.ink : (source.frontInk ?? null),
+        phase: opts.phase ?? 0,
+        style: style ? {
+          frame: style.frontFrame ? imageCache.get(style.frontFrame) : null,
+          decoration: style.decoration?.visible ? imageCache.get(style.decoration.asset) : null,
+          decorationScale: style.decoration?.scale,
+          decorationVisible: style.decoration?.visible,
+          decorationOffsetX: style.decoration?.offsetX,
+          decorationOffsetY: style.decoration?.offsetY,
+          nameSealInsetX: style.nameSeal?.insetX,
+          nameSealInsetY: style.nameSeal?.insetY,
+          nameSealPadX: style.nameSeal?.padX,
+          nameSealPadY: style.nameSeal?.padY,
+        } : undefined,
+      });
+    }
+    return target;
+  }
+  const key = cacheKey(source, palette, styleId, style, width, opts.ink);
   const hit = cache.get(key);
   if (hit) return hit;
   const canvas = document.createElement('canvas');
@@ -161,6 +193,8 @@ export function getCardCanvas(
   const portrait = source.portrait ? portraitCache.get(source.portrait) : undefined;
   drawCard(ctx, source, {
     palette, image: portrait ?? null, width,
+    ink: opts.ink !== undefined ? opts.ink : (source.frontInk ?? null),
+    phase: opts.phase ?? 0,
     style: style ? {
       frame: style.frontFrame ? imageCache.get(style.frontFrame) : null,
       decoration: style.decoration?.visible ? imageCache.get(style.decoration.asset) : null,
@@ -183,11 +217,87 @@ export function getCardCanvas(
   return canvas;
 }
 
-export function getBackCanvas(palette: PaletteId = 'ink', styleId?: string, width = TEX_W): HTMLCanvasElement {
-  const style = getStyleSync(styleId);
+/* ------------------------------ 卡背索引 ------------------------------ */
+
+/**
+ * 卡背与卡面彻底分开：卡背按势力归属，卡片只用自己的 faction 去匹配。
+ * 匹配顺序见 matchBackStyle（精确 → 包含 → 通用）。
+ */
+const backStyleList: BackStyle[] = [];
+let backStylesLoaded = false;
+let backLoadInFlight: Promise<void> | null = null;
+const backSubs = new Set<() => void>();
+
+export function loadBackStyles(force = false): Promise<void> {
+  if (backLoadInFlight) return backLoadInFlight;
+  if (backStylesLoaded && !force) return Promise.resolve();
+  backLoadInFlight = (async () => {
+    try {
+      const list = await api.listBackStyles();
+      backStyleList.length = 0;
+      backStyleList.push(...list);
+      backStylesLoaded = true;
+      for (const b of list) if (b.image) loadImageAsset(b.image);
+    } catch {
+      // 服务端不可用时沿用已有卡背，不阻塞渲染
+    }
+    backSubs.forEach((fn) => fn());
+    backLoadInFlight = null;
+  })();
+  return backLoadInFlight;
+}
+
+/** 卡背改过之后清标记并通知重画 */
+export function refreshBackStyles() {
+  backStylesLoaded = false;
+  backSubs.forEach((fn) => fn());
+}
+
+export function subscribeBackStyles(fn: () => void) {
+  backSubs.add(fn);
+  return () => { backSubs.delete(fn); };
+}
+
+/** 某张卡用哪张卡背：按它的势力匹配；没有对应势力就用通用卡背 */
+export function backStyleFor(faction?: string | null): BackStyle | null {
+  return matchBackStyle(faction, backStyleList);
+}
+
+/** 某张卡实际要用的卡背（给页面预览用，含未加载时的兜底） */
+export function currentBackStyles(): BackStyle[] {
+  return backStyleList.slice();
+}
+
+/**
+ * 取某张卡的卡背画布。
+ *
+ * `faction` 决定两件事：用哪张卡背、星盘上刻哪个势力的字。
+ * 传空 = 通用卡背（牌堆背面朝上、未揭晓的占位）。
+ */
+export function getBackCanvas(
+  palette: PaletteId = 'ink', faction?: string | null, width = TEX_W,
+  ink?: InkArtConfig | null, target?: HTMLCanvasElement, phase = 0,
+): HTMLCanvasElement {
+  const back = backStyleFor(faction);
+  const face = resolveBackSource(back);
+  const preset = face.mode === 'preset' ? face.preset : null;
+  const backUrl = face.mode === 'image' ? face.url : null;
+  // 通用卡背不刻字；势力卡背刻卡自己的势力名（「曹魏」就刻曹魏）
+  const text = back && back.showFaction !== false ? (faction ?? null) : null;
+  const disk = back?.disk ?? null;
   const w = Math.max(256, Math.round(width));
   const h = Math.round(w * TEX_H / TEX_W);
-  const key = `__back_${palette}_${style?.id ?? 'prog'}_${style?.back ?? ''}_${w}`;
+
+  if (target) {
+    const tc = target.getContext('2d');
+    if (tc) {
+      const backImg = backUrl ? imageCache.get(backUrl) : null;
+      drawBack(tc, target.width, target.height, palette, backImg, ink ?? null, phase, preset, text, disk);
+    }
+    return target;
+  }
+
+  const key = `__back_${palette}_${back?.id ?? 'none'}_${face.mode}_${backUrl ?? preset ?? ''}_${text ?? ''}_${disk ?? ''}_${w}_${JSON.stringify(ink ?? null)}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const canvas = document.createElement('canvas');
@@ -195,8 +305,8 @@ export function getBackCanvas(palette: PaletteId = 'ink', styleId?: string, widt
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const backImg = style?.back ? imageCache.get(style.back) : null;
-    drawBack(ctx, w, h, palette, backImg);
+    const backImg = backUrl ? imageCache.get(backUrl) : null;
+    drawBack(ctx, w, h, palette, backImg, ink ?? null, 0, preset, text, disk);
   }
   cache.set(key, canvas);
   return canvas;

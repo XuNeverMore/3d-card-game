@@ -1,0 +1,189 @@
+'use client';
+
+/**
+ * 卡牌特效：放大查看介绍。
+ *
+ * 从内置样例的「点 ⓘ → 卡牌推近 + 右侧展开简介」交互中拆出来的独立模块。
+ * 只依赖 card 数据与卡面绘制函数，不依赖播放器 / 时间轴 / 3D 场景，
+ * 因此可以直接放进牌库、样式页或任何后续页面里复用。
+ */
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import type { Card } from '../core/schema';
+import { PALETTE_META } from '../core/schema';
+import { briefIntro } from '../core/cardText';
+import { CARD_ASPECT } from '../core/cardMetrics';
+import {
+  getBackCanvas, getCardCanvas, loadPortrait, loadStyle,
+  resolveCardArt, resolveStyleId,
+  subscribePortraits, subscribeStyles, subscribeDeckStyles, loadDeckStyles, TEX_W,
+  loadBackStyles, subscribeBackStyles,
+} from '../three/cardTexture';
+
+const clampZoom = (zoom: number) => Math.min(2.5, Math.max(0.5, zoom));
+type Point = { x: number; y: number };
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+
+export interface FocusDetailEffectProps {
+  card: Card;
+  /** 初始缩放，默认 1 */
+  initialZoom?: number;
+  /** 隐藏底部操作条（仍可通过拖动 / 滚轮交互） */
+  controls?: boolean;
+  className?: string;
+}
+
+export function FocusDetailEffect({ card, initialZoom = 1, controls = true, className = '' }: FocusDetailEffectProps) {
+  const initial = { x: -5, y: 12, zoom: clampZoom(initialZoom) };
+  const [pose, setPose] = useState(initial);
+  const stage = useRef<HTMLDivElement>(null);
+  const front = useRef<HTMLCanvasElement>(null);
+  const reverse = useRef<HTMLCanvasElement>(null);
+  const pointers = useRef(new Map<number, Point>());
+  // 牌库索引异步到位后卡面与介绍文字都要跟着刷新
+  const [, setDeckTick] = useState(0);
+  useEffect(() => subscribeDeckStyles(() => setDeckTick((t) => t + 1)), []);
+  const info = resolveCardArt(card);
+
+  // 与 CardViewer 一样按「实际显示尺寸 × 设备像素比」重新绘制卡面，放大后文字依然锐利
+  const modelW = Math.min(360, typeof window === 'undefined' ? 360 : window.innerWidth * 0.46);
+  const dpr = typeof window === 'undefined' ? 2 : Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+  const viewW = Math.min(2048, Math.max(TEX_W, Math.round(modelW * 2.5 * dpr / 128) * 128));
+  const viewH = Math.round(viewW / CARD_ASPECT);
+
+  useEffect(() => {
+    const draw = () => {
+      const source = resolveCardArt(card);
+      const face = front.current;
+      const back = reverse.current;
+      if (!face || !back) return;
+      const fctx = face.getContext('2d');
+      const bctx = back.getContext('2d');
+      if (!fctx || !bctx) return;
+      fctx.imageSmoothingQuality = 'high';
+      bctx.imageSmoothingQuality = 'high';
+      fctx.clearRect(0, 0, face.width, face.height);
+      bctx.clearRect(0, 0, back.width, back.height);
+      fctx.drawImage(getCardCanvas(source, { width: face.width }), 0, 0);
+      bctx.drawImage(getBackCanvas('ink', source.faction ?? null, back.width, undefined, undefined, 0), 0, 0);
+    };
+    draw();
+    const source = resolveCardArt(card);
+    if (source.portrait) loadPortrait(source.portrait);
+    const styleId = resolveStyleId(source);
+    if (styleId) void loadStyle(styleId);
+    void loadDeckStyles();
+    void loadBackStyles();
+    const offPortrait = subscribePortraits(draw);
+    const offStyle = subscribeStyles(draw);
+    const offBack = subscribeBackStyles(draw);
+    const offDeck = subscribeDeckStyles(() => {
+      const rc = resolveCardArt(card);
+      if (rc.portrait) loadPortrait(rc.portrait);
+      const id = resolveStyleId(rc);
+      if (id) void loadStyle(id);
+      draw();
+    });
+    return () => { offPortrait(); offStyle(); offDeck(); offBack(); };
+  }, [card, viewW, viewH]);
+
+  useEffect(() => {
+    const surface = stage.current;
+    if (!surface) return;
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? surface.clientHeight : 1);
+      setPose((p) => ({ ...p, zoom: clampZoom(p.zoom * Math.exp(-delta * 0.0015)) }));
+    };
+    surface.addEventListener('wheel', wheel, { passive: false });
+    return () => surface.removeEventListener('wheel', wheel);
+  }, []);
+
+  function move(event: PointerEvent<HTMLDivElement>) {
+    const points = pointers.current;
+    const last = points.get(event.pointerId);
+    if (!last) return;
+    const next = { x: event.clientX, y: event.clientY };
+    points.set(event.pointerId, next);
+    if (points.size === 1) {
+      setPose((p) => ({ ...p, x: p.x - (next.y - last.y) * 0.55, y: p.y + (next.x - last.x) * 0.55 }));
+    } else if (points.size === 2) {
+      const other = [...points.entries()].find(([id]) => id !== event.pointerId)![1];
+      const previous = distance(last, other);
+      if (previous > 1) setPose((p) => ({ ...p, zoom: clampZoom(p.zoom * distance(next, other) / previous) }));
+    }
+  }
+  const zoomBy = (factor: number) => setPose((p) => ({ ...p, zoom: clampZoom(p.zoom * factor) }));
+
+  return (
+    <div className={`fx-focus ${className}`.trim()}>
+      <div
+        className="viewer-stage fx-focus-stage" ref={stage} tabIndex={0}
+        aria-label="拖动旋转，滚轮或双指缩放，方向键旋转"
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        }}
+        onPointerMove={move}
+        onLostPointerCapture={(event) => pointers.current.delete(event.pointerId)}
+        onKeyDown={(event) => {
+          const turns: Record<string, [number, number]> = { ArrowLeft: [0, -15], ArrowRight: [0, 15], ArrowUp: [15, 0], ArrowDown: [-15, 0] };
+          const turn = turns[event.key];
+          if (turn) {
+            event.preventDefault();
+            setPose((p) => ({ ...p, x: p.x + turn[0], y: p.y + turn[1] }));
+          }
+        }}
+      >
+        <div
+          className="viewer-model"
+          style={{
+            transform: `scale(${pose.zoom}) rotateX(${pose.x}deg) rotateY(${pose.y}deg)`,
+            ['--glow' as string]: PALETTE_META.ink.glow,
+          }}
+        >
+          <canvas className="viewer-front" ref={front} width={viewW} height={viewH} aria-label={info.name} />
+          <canvas className="viewer-back" ref={reverse} width={viewW} height={viewH} aria-label="统一卡背" />
+          <i className="viewer-rim" aria-hidden />
+          <i className="viewer-glow" aria-hidden />
+        </div>
+        <span className="fx-focus-hint">拖动旋转 · 滚轮缩放</span>
+      </div>
+
+      <aside className="viewer-info fx-focus-info" aria-label={`${info.name} 介绍`}>
+        <div className="viewer-info-head">
+          <h3>{info.name}</h3>
+          {info.subtitle && <span>{info.subtitle}</span>}
+        </div>
+        <div className="viewer-info-meta">
+          {info.era && <span>{info.era}</span>}
+          {info.tags?.slice(0, 5).map((tag) => <span key={tag}>#{tag}</span>)}
+        </div>
+        {info.summary && <p className="viewer-info-summary">{info.summary}</p>}
+        <div className="viewer-info-details">
+          <p>{briefIntro(info.details || info.summary) || '这张卡还没有写详细简介。'}</p>
+        </div>
+        {info.stats?.length ? (
+          <div className="viewer-info-stats">
+            {info.stats.map((stat) => (
+              <div key={stat.label}>
+                <span>{stat.label}</span>
+                <strong>{stat.value}</strong>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </aside>
+
+      {controls && (
+        <footer className="fx-focus-controls">
+          <button className="btn small" onClick={() => zoomBy(1 / 1.2)} disabled={pose.zoom <= 0.5}>缩小</button>
+          <output>{Math.round(pose.zoom * 100)}%</output>
+          <button className="btn small" onClick={() => zoomBy(1.2)} disabled={pose.zoom >= 2.5}>放大</button>
+          <button className="btn small" onClick={() => setPose((p) => ({ ...p, y: p.y + 180 }))}>翻面</button>
+          <button className="btn small" onClick={() => setPose(initial)}>复位</button>
+        </footer>
+      )}
+    </div>
+  );
+}

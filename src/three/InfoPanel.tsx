@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStudio } from '../store';
 import { focusBus } from './bus';
 import { CARD_KIND_META, KIND_GLYPH, KIND_META } from '../ui/kindMeta';
+import { briefIntro } from '../core/cardText';
 import { resolveCardArt, subscribeDeckStyles } from './cardTexture';
 
 /**
@@ -133,10 +134,7 @@ export function InfoPanel({ portrait }: { portrait?: boolean }) {
         {card.summary && <p className="info-panel-summary">{card.summary}</p>}
 
         <div className="info-panel-body" ref={bodyRef}>
-          {(card.details || card.summary || '这张卡还没有写详细简介。')
-            .split(/\n{1,}/)
-            .filter(Boolean)
-            .map((para, i) => <p key={i}>{para}</p>)}
+          <p>{briefIntro(card.details || card.summary) || '这张卡还没有写详细简介。'}</p>
         </div>
 
         {card.stats?.length ? (

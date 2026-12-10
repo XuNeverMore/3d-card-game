@@ -4,6 +4,7 @@ import { useStudio } from './store';
 import { Player, toggle, seek, pause, transport } from './player';
 import { StageView } from './three/StageView';
 import { TopBar } from './ui/TopBar';
+import { BrandHome } from './ui/BrandHome';
 import { CardListPanel } from './ui/CardListPanel';
 import { Inspector } from './ui/Inspector';
 import { Timeline } from './ui/Timeline';
@@ -167,12 +168,12 @@ export function App({ projectId }: { projectId?: string }) {
     setPanel('shortcutsOpen', false);
   }, [setPanel]);
 
+  // 返回主页的清理动作：BrandHome 负责跳转，这里只收拾播放/聚焦/模式状态
   const goHome = useCallback(() => {
     pause();
     focusBus.clear();
     setMode('compose');
-    router.push('/');
-  }, [router, setMode]);
+  }, [setMode]);
 
   const toastsView = (
     <div className="toast-wrap">
@@ -226,7 +227,7 @@ export function App({ projectId }: { projectId?: string }) {
         {loadIssues.slice(0, 3).map((issue, i) => (
           <div key={i} style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 8 }}>{issue}</div>
         ))}
-        <button className="btn" style={{ marginTop: 18 }} onClick={goHome}>← 返回首页</button>
+        <BrandHome onNavigate={goHome} />
       </div>
     );
   }

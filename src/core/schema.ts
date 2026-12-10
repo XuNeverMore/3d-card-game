@@ -32,6 +32,8 @@ export interface Card {
   name: string;
   /** 副标题：官职 / 称号 */
   subtitle?: string;
+  /** 所属势力（1~4 字，如「魏」「蜀」「曹魏」）；会刻在卡背星盘中央，不属于任何势力则留空 */
+  faction?: string;
   /** 年代，例如「东汉 · 208 年」 */
   era?: string;
   /** 关键词标签 */
@@ -54,6 +56,10 @@ export interface Card {
   caption?: string;
   /** 卡面装饰样式 ID（引用 CardStyle）；留空则用程序化边框 */
   styleId?: string;
+  /** 正面主视觉使用水墨插画（有 portrait 时 portrait 优先） */
+  frontInk?: InkArtConfig;
+  /** 卡背图案使用水墨插画（有样式卡背图时样式优先） */
+  backInk?: InkArtConfig;
 }
 
 /* ---------------------------------- 舞台 ---------------------------------- */
@@ -92,6 +98,17 @@ export const TIME_META: Record<TimeOfDay, { label: string }> = {
 
 export const PALETTES = ['ink', 'ember', 'jade', 'gold', 'slate', 'violet'] as const;
 export type PaletteId = (typeof PALETTES)[number];
+
+/** 水墨插画配置：可 JSON 序列化，挂在卡片正反面或舞台背景上 */
+export interface InkArtConfig {
+  series: string;
+  variant: string;
+  palette: PaletteId;
+  /** 自定义主色 #rrggbb；有值时覆盖 palette 主色 */
+  customColor?: string;
+  /** 是否逐帧流动 */
+  animated?: boolean;
+}
 export const PALETTE_META: Record<PaletteId, { label: string; accent: string; glow: string }> = {
   ink: { label: '水墨', accent: '#d8cbb0', glow: '#7f93a8' },
   ember: { label: '赤焰', accent: '#e0894f', glow: '#ff6b3d' },
@@ -137,6 +154,8 @@ export interface Stage {
   vignette?: number;
   /** 画幅比例：录制与导出的构图基准 */
   aspect?: AspectId;
+  /** 舞台背景使用水墨插画（全屏铺底，位于地形之下） */
+  backdropInk?: InkArtConfig;
 }
 
 export const ASPECTS = ['16:9', '9:16', '4:5', '1:1'] as const;
@@ -268,9 +287,9 @@ export interface CardDecoration {
 
 /** 姓名印章位置与内边距：全部以卡宽比例表示 */
 export interface NameSealPlacement {
-  /** 印章右缘距内金线右边的距离（0=贴内金线，越大越往左） */
+  /** 印章右缘距内金线右边的距离（0=贴内金线，越大越往左），可在卡面内容区内任意取值 */
   insetX: number;
-  /** 印章上缘距内金线上边的距离（0=贴内金线，越大越往下） */
+  /** 印章上缘距内金线上边的距离（0=贴内金线，越大越往下）；以卡宽为单位，故可超过 1 */
   insetY: number;
   /** 印文到印章左右边框的内边距；越大字越小 */
   padX: number;
@@ -278,29 +297,201 @@ export interface NameSealPlacement {
   padY: number;
 }
 
+/* --------------------------------- 卡背 --------------------------------- */
+
+/**
+ * 卡背预设：全部由代码绘制（src/cards/backArt.ts），不依赖外部素材。
+ * 新增预设只需在这里加 id，并在 backArt 的绘制表里注册一张画法。
+ */
+export const BACK_PRESETS = ['polar-star-trails'] as const;
+export type BackPresetId = (typeof BACK_PRESETS)[number];
+
+export const BACK_PRESET_META: Record<BackPresetId, { label: string; hint: string; animated: boolean }> = {
+  'polar-star-trails': {
+    label: '极地星轨',
+    hint: '极地夜空长曝光：同心圆弧缓慢转动，星野环绕天极，雪原与极光压在底部',
+    animated: true,
+  },
+};
+
+/** 卡背来源：图片 / 预设 / 未设置（走程序化默认卡背） */
+export type BackMode = 'image' | 'preset';
+
+/**
+ * 卡背样式：与卡面样式（CardStyle）完全独立的一份数据。
+ *
+ * 一张卡用哪张卡背，只由它的「所属势力」决定 —— 每个势力建一份卡背，
+ * 名字直接用势力名（魏 / 蜀 / 吴…）。没有势力、或该势力没建卡背时用「通用」那份。
+ * 这样一叠牌翻过来，背面自动按势力分开，不需要逐张设置。
+ */
+export interface BackStyle {
+  id: string;
+  /** 卡背名：直接用势力名；通用卡背为「通用」 */
+  name: string;
+  /** 归属势力；通用卡背为空 */
+  faction?: string;
+  /** 卡背来源：代码预设 / 上传图片 */
+  mode: BackMode;
+  /** 代码预设 id（mode = 'preset'） */
+  preset?: BackPresetId;
+  /** 上传的卡背图地址（mode = 'image'） */
+  image?: string;
+  /** 星盘盘面色；空则用该势力的代表色（FACTION_COLORS） */
+  disk?: string;
+  /** 是否在星盘中央刻势力字；缺省 true（通用卡背没有势力，自然不刻） */
+  showFaction?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export const DEFAULT_BACK_NAME = '通用';
+
+/**
+ * 按势力挑卡背：精确同名 → 包含关系（「曹魏」拿到魏的卡背）→ 通用卡背。
+ * 返回 null 表示一份卡背都没有（调用方回落到程序化卡背）。
+ */
+export function matchBackStyle<T extends { faction?: string; name?: string }>(
+  faction: string | null | undefined,
+  list: readonly T[],
+): T | null {
+  const text = (faction ?? '').trim();
+  if (text) {
+    const exact = list.find((b) => b.faction === text || b.name === text);
+    if (exact) return exact;
+    const loose = list.find((b) => b.faction && text.includes(b.faction));
+    if (loose) return loose;
+  }
+  return list.find((b) => !b.faction || b.name === DEFAULT_BACK_NAME) ?? null;
+}
+
+/** 卡背实际使用的盘面色：显式配置 > 势力代表色 > 默认金 */
+export function backDiskColor(back?: BackStyle | null): string {
+  if (back?.disk && isHexColor(back.disk)) return back.disk;
+  return resolveFactionDisk(back?.faction ?? null, null);
+}
+
+/** 卡背实际使用的画面来源：上传的图 / 代码预设 / 程序化默认 */
+export function resolveBackSource(back?: BackStyle | null):
+  { mode: 'image'; url: string } | { mode: 'preset'; preset: BackPresetId } | { mode: 'default' } {
+  if (!back) return { mode: 'default' };
+  const hasImage = typeof back.image === 'string' && back.image.length > 0;
+  const hasPreset = isBackPresetId(back.preset);
+  if (back.mode === 'image' && hasImage) return { mode: 'image', url: back.image! };
+  if (back.mode === 'preset' && hasPreset) return { mode: 'preset', preset: back.preset! };
+  if (hasImage) return { mode: 'image', url: back.image! };
+  if (hasPreset) return { mode: 'preset', preset: back.preset! };
+  return { mode: 'default' };
+}
+
+/**
+ * 势力字段的常用值。只是输入时的快捷选项，允许填任意文本
+ * （三国之外的题材可能是「幕府」「骑士团」「北洋」）。
+ */
+export const FACTION_SUGGESTIONS = ['魏', '蜀', '吴', '群', '汉', '晋'] as const;
+
+/**
+ * 各势力的代表色：现在是「星盘盘面」的颜色（字统一为白色）。
+ * 取色沿用三国题材最通行的约定（魏蓝、蜀赤、吴青、群素银、汉朱、晋紫）。
+ */
+export const FACTION_COLORS: Record<string, string> = {
+  魏: '#a8ccf2',
+  蜀: '#ff9d5c',
+  吴: '#9ee85c',
+  群: '#d4d4d8',
+  汉: '#f2705a',
+  晋: '#cda2f2',
+};
+/** 没有专属色的势力（自定义名，如「西凉」「幕府」）回落成这个盘色 */
+export const DEFAULT_FACTION_COLOR = '#f0c96a';
+
+/** 势力名过长会撑破星盘内环，超出部分截断 */
+export const MAX_FACTION_CHARS = 4;
+
+/** 星盘盘面色：按势力逐项覆盖（键为势力名，值 #rgb / #rrggbb） */
+export type FactionDiskColors = Record<string, string>;
+
+export const isHexColor = (v: unknown): v is string =>
+  typeof v === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v);
+
+/**
+ * 取某张卡星盘盘面的颜色：先按全名，再按包含关系（「曹魏」拿到魏的盘色），
+ * 都没配就用势力代表色，未知势力回落成金色。
+ */
+export function resolveFactionDisk(
+  faction?: string | null,
+  override?: FactionDiskColors | null,
+): string {
+  const text = faction ?? '';
+  if (override) {
+    if (isHexColor(override[text])) return override[text];
+    for (const k of FACTION_SUGGESTIONS) {
+      if (text.includes(k) && isHexColor(override[k])) return override[k];
+    }
+  }
+  if (isHexColor(FACTION_COLORS[text])) return FACTION_COLORS[text];
+  for (const k of FACTION_SUGGESTIONS) {
+    if (text.includes(k)) return FACTION_COLORS[k];
+  }
+  return DEFAULT_FACTION_COLOR;
+}
+
+export const isBackPresetId = (v: unknown): v is BackPresetId =>
+  typeof v === 'string' && (BACK_PRESETS as readonly string[]).includes(v);
+
 /** 一套卡面装饰样式：正面框（透明开窗）+ 卡背 + 右下角装饰物 + 姓名印章位置 */
 export interface CardStyle {
   id: string;
   name: string;
   /** 说明文字 */
   description?: string;
+  /* ------------------------------ 正面 ------------------------------ */
   /** 正面框图片地址（透明开窗叠在立绘上）；空则沿用程序化边框 */
   frontFrame?: string;
-  /** 卡背图片地址；空则沿用程序化卡背 */
-  back?: string;
   /** 右下角装饰物 */
   decoration?: CardDecoration;
   /** 姓名印章位置；缺省时 insetX/insetY 均为 DEFAULT_NAME_SEAL_INSET */
   nameSeal?: NameSealPlacement;
+  /* ------------------------------ 背面（已废弃） ------------------------------
+   * 卡背已拆成独立的 BackStyle：一套卡背按势力归属，卡只按自己的 faction 去匹配。
+   * 下面这些字段只为旧数据保留（不删用户素材），渲染链路不再读取它们。
+   */
+  /** @deprecated 旧卡背图；已迁移到 BackStyle */
+  back?: string;
+  /** @deprecated 旧卡背预设；已迁移到 BackStyle */
+  backPreset?: BackPresetId;
+  /** @deprecated 旧卡背来源；已迁移到 BackStyle */
+  backMode?: BackMode;
+  /** @deprecated 旧「是否刻势力字」开关；已迁移到 BackStyle.showFaction */
+  backFaction?: boolean;
+  /** @deprecated 旧逐势力盘色表；已迁移到 BackStyle.disk */
+  factionDisk?: FactionDiskColors;
   createdAt?: string;
   updatedAt?: string;
+}
+
+/**
+ * 解析一套样式实际使用的卡背来源。
+ * 页面预览、3D 贴图、服务端导出都从这里取值，保证"一个样式只有一张卡背"。
+ */
+export function resolveBackFace(style?: CardStyle | null):
+  { mode: 'image'; url: string } | { mode: 'preset'; preset: BackPresetId } | { mode: 'default' } {
+  if (!style) return { mode: 'default' };
+  const hasImage = typeof style.back === 'string' && style.back.length > 0;
+  const hasPreset = isBackPresetId(style.backPreset);
+  if (style.backMode === 'preset' && hasPreset) return { mode: 'preset', preset: style.backPreset! };
+  if (style.backMode === 'image' && hasImage) return { mode: 'image', url: style.back! };
+  // 没有显式来源时按"图片优先、预设兜底"的老数据兼容
+  if (hasImage) return { mode: 'image', url: style.back! };
+  if (hasPreset) return { mode: 'preset', preset: style.backPreset! };
+  return { mode: 'default' };
 }
 
 export const DEFAULT_DECORATION_SCALE = 0.42;
 /** 姓名印章到内金线的默认留白（卡宽比例），上/右同值 */
 export const DEFAULT_NAME_SEAL_INSET = 0.009;
-/** 姓名印章留白上限，防止拖出卡面 */
-export const MAX_NAME_SEAL_INSET = 0.5;
+/** 姓名印章留白上限（卡宽比例）。印章可在卡面内容区内任意摆放，绘制时按卡面边界夹取，
+ * 这里只是数据兜底（Y 轴以卡宽为单位，卡高为 1.5 倍卡宽，所以上限大于 1） */
+export const MAX_NAME_SEAL_INSET = 1.5;
 /** 印文到印章左右边框的默认内边距 */
 export const DEFAULT_NAME_SEAL_PAD_X = 0.014;
 /** 印文到印章上下边框的默认内边距 */

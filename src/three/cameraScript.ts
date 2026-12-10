@@ -402,6 +402,24 @@ export function buildCameraKeys({ beats, layout, countAt, spacing, baseCamera, a
     keys.push({ t, pose, ease });
   };
 
+  // 与 timeline.ts 的 focusWindows 用同一规则：讲解从该幕开始，持续到下一张出牌幕。
+  // 相机若只锁到本幕结束，就会出现「卡还没讲完、镜头已经拉回全景」。
+  const focusRanges: { start: number; end: number }[] = [];
+  for (let i = 0; i < beats.length; i++) {
+    const b = beats[i].beat;
+    if (b.type !== 'card' || !(b.pose === 'focus' || b.detail)) continue;
+    let end = beats[i].end;
+    for (let j = i + 1; j < beats.length; j++) {
+      const nb = beats[j].beat;
+      if (nb.type === 'card' || nb.type === 'outro' || nb.type === 'prologue') {
+        end = beats[j].start;
+        break;
+      }
+    }
+    focusRanges.push({ start: beats[i].start, end: Math.max(beats[i].start + 1.4, end) });
+  }
+  const inFocus = (t: number) => focusRanges.some((r) => t >= r.start - 0.01 && t <= r.end + 0.01);
+
   let cur: CameraId = baseCamera;
   let layoutNow: LayoutId = layout;
   push(0, pose(baseCamera, layoutNow, countAt(0)));
@@ -416,20 +434,22 @@ export function buildCameraKeys({ beats, layout, countAt, spacing, baseCamera, a
         break;
       case 'scene':
         cur = beat.camera ?? 'chronicle';
-        push(start, pose(cur, layoutNow, Math.max(count, 3)));
+        // 聚焦窗口里只换环境参数，机位保持特写
+        if (!inFocus(start)) push(start, pose(cur, layoutNow, Math.max(count, 3)));
         break;
       case 'layout':
         layoutNow = beat.preset;
-        push(start, pose(cur, layoutNow, Math.max(count, 3)));
+        if (!inFocus(start)) push(start, pose(cur, layoutNow, Math.max(count, 3)));
         break;
       case 'card':
         if (beat.detail || beat.pose === 'focus') {
+          const range = focusRanges.find((r) => Math.abs(r.start - start) < 0.01) ?? { start, end: beats[i].end };
           push(start + 0.32, focus, 'smooth');
-          // 讲解期间机位必须"锁死"，否则会在 8 秒里缓缓漂走
-          push(Math.max(start + 0.9, beats[i].end - 0.2), focus, 'linear');
-          // 讲完拉回全景：否则下一幕会从特写里慢慢爬出来，中间几秒画面是"半张卡"
+          // 机位锁到讲解窗口末尾，而不是本幕末尾，避免卡还没讲完就回全景
+          push(Math.max(start + 0.9, range.end - 0.2), focus, 'linear');
+          // 讲完再拉回全景：下一张卡自己的机位关键帧也在这附近，排序后由它接管
           const back = pose(cur, layoutNow, Math.max(count, 3));
-          push(beats[i].end + 0.55, back, 'smooth');
+          push(range.end + 0.55, back, 'smooth');
         } else {
           const cam = beat.camera ?? (beat.pose === 'slam' ? 'hero' : beat.pose === 'stack' ? 'duel' : cur);
           push(start + 0.3, poseFor(cam, layoutNow, Math.max(count, 2), spacing));
@@ -437,11 +457,11 @@ export function buildCameraKeys({ beats, layout, countAt, spacing, baseCamera, a
         }
         break;
       case 'effect':
-        push(start + 0.45, pose(cur, layoutNow, Math.max(count, 3)));
+        if (!inFocus(start + 0.45)) push(start + 0.45, pose(cur, layoutNow, Math.max(count, 3)));
         break;
       case 'caption':
-        // 旁白幕也回一次全景，避免镜头在讲解特写里"卡住"
-        push(start + 0.6, pose(cur, layoutNow, Math.max(count, 3)));
+        // 旁白幕通常回一次全景；但若仍在某张卡的讲解窗口里，就别把特写打断
+        if (!inFocus(start + 0.6)) push(start + 0.6, pose(cur, layoutNow, Math.max(count, 3)));
         break;
       case 'outro':
         push(start + 1.3, wide(layoutNow, Math.max(count, 3)));
@@ -450,6 +470,8 @@ export function buildCameraKeys({ beats, layout, countAt, spacing, baseCamera, a
         break;
     }
   }
+  // 聚焦拉回帧可能晚于下一张卡的关键帧，按时间排序后再采样才不会跳镜头
+  keys.sort((a, b) => a.t - b.t);
   return keys;
 }
 

@@ -7,18 +7,21 @@ import { openProject } from './persist';
 import { toast, useToast } from './toast';
 import { parseProject, extractJson } from '../core/validate';
 import type { Card } from '../core/schema';
+import { briefIntro } from '../core/cardText';
 import { CardFace, CardMediaField } from './CardMedia';
 import { CardViewer } from './CardViewer';
+import { BrandHome } from './BrandHome';
 import { resolveCardArt } from '../three/cardTexture';
 import { downloadBlob } from './download';
 
-type Tab = 'decks' | 'cards' | 'projects';
+type Tab = 'cards' | 'projects';
 
 export function LibraryPage() {
   const router = useRouter();
   const onClose = () => router.push('/');
-  const [tab, setTab] = useState<Tab>('decks');
+  const [tab, setTab] = useState<Tab>('cards');
   const [decks, setDecks] = useState<DeckRecord[]>([]);
+  const [selectedDeckId, setSelectedDeckId] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [offline, setOffline] = useState(false);
   const project = useStudio((s) => s.project);
@@ -60,13 +63,8 @@ export function LibraryPage() {
     }
   };
 
-  const allCards = useMemo(() => {
-    const map = new Map<string, { card: Card; deck: string; deckId: string }>();
-    for (const d of decks) {
-      for (const c of d.cards ?? []) map.set(`${d.id}::${c.id}`, { card: c, deck: d.title, deckId: d.id });
-    }
-    return [...map.values()];
-  }, [decks]);
+  const selectedDeck = decks.find((deck) => deck.id === selectedDeckId) ?? decks[0];
+  const allCards = useMemo(() => decks.reduce((count, deck) => count + (deck.cards?.length ?? 0), 0), [decks]);
 
   const saveCurrentDeck = async () => {
     if (!project) return;
@@ -123,16 +121,16 @@ export function LibraryPage() {
     <main className="library-page">
         <div className="modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <BrandHome />
             <h1 className="modal-title">牌库</h1>
             <div className="seg">
-              <button className={tab === 'decks' ? 'on' : ''} onClick={() => setTab('decks')}>牌组 {decks.length}</button>
-              <button className={tab === 'cards' ? 'on' : ''} onClick={() => setTab('cards')}>卡牌 {allCards.length}</button>
+              <button className={tab === 'cards' ? 'on' : ''} onClick={() => setTab('cards')}>卡牌 {allCards}</button>
               <button className={tab === 'projects' ? 'on' : ''} onClick={() => setTab('projects')}>项目 {projects.length}</button>
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <Link className="btn small" href="/styles">卡面样式</Link>
-            <Link className="btn" href="/">← 返回工作台</Link>
+            <Link className="btn small" href="/backs">卡背</Link>
           </div>
         </div>
 
@@ -150,60 +148,63 @@ export function LibraryPage() {
         </div>
 
         <div className="modal-body">
-          {tab === 'decks' && (
-            <div className="deck-grid">
-              {decks.map((d) => (
-                <div key={d.id} className="deck-card">
-                  <div
-                    className="deck-cover"
-                    style={{ background: coverFor(d) }}
-                  >
-                    <div className="deck-cover-title">{d.title}</div>
-                  </div>
-                  <div className="deck-meta">
-                    <div className="deck-name">{d.title}</div>
-                    <div className="deck-sub">{d.subtitle || d.era || '—'} · {d.cardCount ?? d.cards?.length ?? 0} 张</div>
-                  </div>
-                  <div className="deck-actions">
-                    <button className="btn small primary" onClick={() => loadDeck(d)}>应用</button>
+          {tab === 'cards' && (
+            <>
+              {decks.length > 0 && (
+                <div className="library-deck-tabs" role="tablist" aria-label="牌组">
+                  {decks.map((deck) => (
+                    <button key={deck.id} role="tab" aria-selected={selectedDeck?.id === deck.id}
+                      className={selectedDeck?.id === deck.id ? 'on' : ''}
+                      onClick={() => setSelectedDeckId(deck.id)}>
+                      {deck.title} <span>{deck.cards?.length ?? 0}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {selectedDeck && (
+                <div className="library-deck-toolbar">
+                  <span>{selectedDeck.subtitle || selectedDeck.era || selectedDeck.title} · {selectedDeck.cards?.length ?? 0} 张</span>
+                  <div className="library-deck-actions">
+                    <button className="btn small primary" onClick={() => loadDeck(selectedDeck)}>应用</button>
                     <button className="btn small" onClick={() => {
-                      const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
-                      downloadBlob(blob, `${d.title}.json`);
+                      const blob = new Blob([JSON.stringify(selectedDeck, null, 2)], { type: 'application/json' });
+                      downloadBlob(blob, `${selectedDeck.title}.json`);
                     }}>导出</button>
                     <button className="btn small danger" onClick={async () => {
-                      if (!confirm(`删除牌组「${d.title}」？`)) return;
-                      await api.deleteDeck(d.id);
+                      if (!confirm(`删除牌组「${selectedDeck.title}」？`)) return;
+                      await api.deleteDeck(selectedDeck.id);
                       void refresh();
                     }}>删除</button>
                   </div>
                 </div>
-              ))}
-              {decks.length === 0 && <div className="empty" style={{ gridColumn: '1/-1', height: 200 }}>牌库还是空的。<br />点上方「把当前牌组存入牌库」，或用 AI 生成。</div>}
-            </div>
-          )}
-
-          {tab === 'cards' && (
-            <div className="library-card-grid">
-              {allCards.map(({ card, deck, deckId }) => {
-                const info = resolveCardArt(card);
-                return (
-                <article key={`${deckId}-${card.id}`} className="library-card">
-                  <CardFace card={card}
-                    onInspect={(back) => setViewing({ card, back })} />
-                  <div>
-                    <h2>{info.name}</h2>
-                    <p>{deck}{info.subtitle ? ` · ${info.subtitle}` : ''}</p>
-                    {info.summary && <p className="library-card-summary">{info.summary}</p>}
+              )}
+              <div className="library-card-grid">
+                {selectedDeck?.cards?.map((card) => {
+                  const info = resolveCardArt(card);
+                  return (
+                    <article key={`${selectedDeck.id}-${card.id}`} className="library-card">
+                      <CardFace card={card} onInspect={(back) => setViewing({ card, back })} />
+                      <div>
+                        <h2>{info.name}</h2>
+                        <p>{selectedDeck.title}{info.subtitle ? ` · ${info.subtitle}` : ''}</p>
+                        {(info.summary || info.details) && (
+                          <p className="library-card-summary">{briefIntro(info.summary || info.details, 1, 36)}</p>
+                        )}
+                      </div>
+                      <div className="card-media-actions">
+                        <button className="btn small" onClick={() => setEditing({ deckId: selectedDeck.id, card })}>编辑媒体</button>
+                        <button className="btn small" disabled={!project} onClick={() => addCardToDeck(card)}>取用</button>
+                      </div>
+                    </article>
+                  );
+                })}
+                {(!selectedDeck || !selectedDeck.cards?.length) && (
+                  <div className="empty" style={{ gridColumn: '1/-1', height: 200 }}>
+                    {selectedDeck ? '该牌组还没有卡牌' : '牌库还是空的。点上方「把当前牌组存入牌库」，或用 AI 生成。'}
                   </div>
-                  <div className="card-media-actions">
-                    <button className="btn small" onClick={() => setEditing({ deckId, card })}>编辑媒体</button>
-                    <button className="btn small" disabled={!project} onClick={() => addCardToDeck(card)}>取用</button>
-                  </div>
-                </article>
-                );
-              })}
-              {allCards.length === 0 && <div className="empty" style={{ gridColumn: '1/-1', height: 200 }}>牌库里还没有卡牌</div>}
-            </div>
+                )}
+              </div>
+            </>
           )}
 
           {tab === 'projects' && (
@@ -254,11 +255,5 @@ export function LibraryPage() {
         <div className="toast-wrap">{toasts.map((item) => <div className="toast" key={item.id}>{item.text}</div>)}</div>
     </main>
   );
-}
-
-function coverFor(d: DeckRecord): string {
-  const card = d.cards?.find((c) => c.kind === 'person') ?? d.cards?.[0];
-  const base = card?.color ?? '#7c5a3a';
-  return `linear-gradient(140deg, ${base}, #12100c 72%)`;
 }
 

@@ -9,8 +9,9 @@ import { CardMesh } from './CardMesh';
 import { EffectLayer } from './effects';
 import { frameBus, focusBus } from './bus';
 import { focusPose, FOCUS_CARD } from './cameraScript';
-import type { PaletteId, TimeOfDay } from '../core/schema';
+import type { PaletteId, TimeOfDay, InkArtConfig } from '../core/schema';
 import { PALETTE_LIGHT, TIME_LIGHT, SCENE_AMBIENT, WEATHER_FOG } from './lighting';
+import { drawInkArt } from '../cards/inkArt';
 
 /** 主场景内容（不含 Canvas 外壳） */
 export function SceneContents() {
@@ -194,6 +195,9 @@ export function SceneContents() {
       {/* 冷补光：正面的阴影面不至于糊成一片 */}
       <directionalLight ref={fillLight} position={[2, 4.5, 9]} intensity={TIME_LIGHT.dusk.fill} color={PALETTE_LIGHT.ink.fill} />
 
+      {project.deck.stage.backdropInk && (
+        <InkBackdrop config={project.deck.stage.backdropInk} aspect={aspect} />
+      )}
       <group ref={terrainGroup} />
       <ContactShadows position={[0, 0.03, 0]} opacity={0.34} scale={26} blur={2.6} far={6} resolution={512} color="#20242a" />
 
@@ -247,6 +251,46 @@ export function SceneContents() {
       )}
     </>
   );
+}
+
+/**
+ * 舞台背景：把水墨画成 scene.background，位于地形与卡牌之下。
+ * 画布按当前画幅比例重绘（16:9 / 9:16 / 4:5 / 1:1 都不会拉伸），
+ * 动态时按时间轴时间做相位 —— 录制出来的每一帧与预览完全一致。
+ */
+function InkBackdrop({ config, aspect }: { config: InkArtConfig; aspect: number }) {
+  const scene = useThree((s) => s.scene);
+  const spec = JSON.stringify(config);
+  const texture = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1280;
+    canvas.height = Math.round(1280 / aspect);
+    const ctx = canvas.getContext('2d');
+    if (ctx) drawInkArt(ctx, config, { w: canvas.width, h: canvas.height, phase: 0, frame: 'scene' });
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spec, aspect]);
+  const lastPhase = useRef(-1);
+
+  useEffect(() => {
+    scene.background = texture;
+    return () => { scene.background = null; texture.dispose(); };
+  }, [scene, texture]);
+
+  useFrame(() => {
+    if (!config.animated) return;
+    const st = frameBus.state;
+    if (!st || Math.abs(st.time - lastPhase.current) <= 0.066) return;
+    lastPhase.current = st.time;
+    const canvas = texture.image as HTMLCanvasElement;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    drawInkArt(ctx, config, { w: canvas.width, h: canvas.height, phase: st.time, frame: 'scene' });
+    texture.needsUpdate = true;
+  });
+  return null;
 }
 
 /** 从时间轴推导当前生效的特效实例 */
