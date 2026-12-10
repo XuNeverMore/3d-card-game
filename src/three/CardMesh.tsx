@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { Card, PaletteId } from '../core/schema';
 import {
   getCardCanvas, getBackCanvas, subscribePortraits, loadPortrait,
+  loadBackStyles, subscribeBackStyles,
   loadStyle, subscribeStyles, loadDeckStyles, resolveStyleId, resolveCardArt, subscribeDeckStyles,
 } from './cardTexture';
 import { CARD_W, CARD_H } from '../core/layout';
@@ -44,6 +45,7 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
   const [artTick, setArtTick] = useState(0);
   const video = useRef<HTMLVideoElement | null>(null);
   const drawnVideoTime = useRef(-1);
+  const lastInkPhase = useRef(-1);
   // 渲染用的卡：牌库是唯一真相来源，项目卡只给牌库缺的字段兜底
   const renderCard = resolveCardArt(card);
   const videoStart = useStudio((state) => state.timeline?.beats.find(({ beat }) =>
@@ -73,6 +75,8 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
   useEffect(() => {
     const offPortrait = subscribePortraits(() => setPortraitTick((t) => t + 1));
     const offStyle = subscribeStyles(() => setArtTick((t) => t + 1));
+    // 卡背按势力取：卡背列表加载完 / 被改过都要重画
+    const offBack = subscribeBackStyles(() => setArtTick((t) => t + 1));
     const offDeck = subscribeDeckStyles(() => {
       const rc = resolveCardArt(card);
       if (rc.portrait) loadPortrait(rc.portrait);
@@ -81,7 +85,8 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
       setArtTick((t) => t + 1);
     });
     void loadDeckStyles();
-    return () => { offPortrait(); offStyle(); offDeck(); };
+    void loadBackStyles();
+    return () => { offPortrait(); offStyle(); offDeck(); offBack(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [card.id]);
   useEffect(() => {
@@ -94,17 +99,22 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
   // 讲解位会把卡牌放大到几乎撑满半屏，1024 宽的贴图近看会糊。
   // 这里给讲解单独一份 2 倍分辨率的卡面（2048×3072），闲置时仍用 1024 省显存。
   const focusActive = Boolean(focusPose);
+  const frontInk = renderCard.frontInk ?? null;
+  // 卡背只认势力样式：卡自带的 backInk（旧水墨背）不再参与，避免它把势力卡背盖掉。
+  // 动态水墨：卡牌贴图要逐帧重画，不能共享缓存画布
+  const inkAnimated = !renderCard.video && Boolean(frontInk?.animated);
   const { frontTex, backTex, sideMat } = useMemo(() => {
     const baseW = focusActive ? 2048 : 1024;
+    const { w, h } = cardSize(baseW);
     const still = getCardCanvas(renderCard, { palette, width: baseW });
     let canvas = still;
-    if (renderCard.video) {
-      const { w, h } = cardSize(baseW);
+    if (renderCard.video || inkAnimated) {
       canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
       canvas.getContext('2d')?.drawImage(still, 0, 0, w, h);
     }
+    const backCanvas = getBackCanvas(palette, renderCard.faction ?? null, focusActive ? 2048 : 1024);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = MAX_ANISO;
@@ -112,7 +122,7 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
     tex.magFilter = THREE.LinearFilter;
     tex.generateMipmaps = true;
     tex.needsUpdate = true;
-    const back = new THREE.CanvasTexture(getBackCanvas(palette, styleId, focusActive ? 2048 : 1024));
+    const back = new THREE.CanvasTexture(backCanvas);
     back.colorSpace = THREE.SRGBColorSpace;
     back.anisotropy = MAX_ANISO;
     back.minFilter = THREE.LinearMipmapLinearFilter;
@@ -122,9 +132,9 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
       sideMat: new THREE.MeshStandardMaterial({ color: '#20201c', roughness: 0.7, metalness: 0.35, fog: false }),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [card.id, card.name, card.kind, card.summary, card.details, card.stats, card.subtitle, card.tags, card.era, card.color, card.caption, renderCard.portrait, renderCard.video, styleId, palette, portraitTick, artTick, focusActive]);
+  }, [card.id, card.name, card.kind, card.summary, card.details, card.stats, card.subtitle, card.tags, card.era, card.color, card.caption, renderCard.portrait, renderCard.video, renderCard.faction, JSON.stringify(frontInk), inkAnimated, styleId, palette, portraitTick, artTick, focusActive]);
 
-  useEffect(() => { drawnVideoTime.current = -1; }, [frontTex]);
+  useEffect(() => { drawnVideoTime.current = -1; lastInkPhase.current = -1; }, [frontTex]);
 
   useEffect(() => () => {
     frontTex.dispose();
@@ -187,6 +197,13 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
       rx: focusPose!.rx, ry: focusPose!.ry, s: focusPose!.s, o: 1, glow: 0, focused: true,
     };
     g.visible = focusPose ? true : view.o > 0.01;
+    // 动态水墨：15fps 重绘（时间轴时间做相位，录制与预览完全对得上）
+    if (inkAnimated && g.visible && Math.abs(st.time - lastInkPhase.current) > 0.066) {
+      lastInkPhase.current = st.time;
+      const fc = frontTex.image as HTMLCanvasElement;
+      getCardCanvas(renderCard, { palette, width: fc.width, ink: frontInk, phase: st.time, target: fc });
+      frontTex.needsUpdate = true;
+    }
     const clip = video.current;
     if (clip && g.visible && clip.readyState >= 1) {
       const playing = transport.playing && !focusPose;

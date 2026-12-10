@@ -4,6 +4,7 @@ import {
   ASPECTS, ASPECT_META,
   CAMERA_META, CAMERA_PRESETS, LAYOUT_META, LAYOUTS, PALETTE_META, PALETTES,
   TERRAIN_META, TERRAINS, TIME_META, TIMES, WEATHER_META, WEATHERS,
+  FACTION_SUGGESTIONS, MAX_FACTION_CHARS,
   type Card, type CardKind, type Stage,
 } from '../core/schema';
 import { CARD_KIND_META, CARD_KINDS, KIND_GLYPH } from './kindMeta';
@@ -86,6 +87,30 @@ function CardEditor({ card }: { card: Card }) {
         <div className="field">
           <div className="field-label">副标题 / 官职</div>
           <input value={card.subtitle ?? ''} maxLength={24} placeholder="例如：汉丞相 · 魏王" onChange={(e) => set({ subtitle: e.target.value })} />
+        </div>
+        <div className="field">
+          <div className="field-label">
+            所属势力
+            <span style={{ color: 'var(--text-faint)' }}>刻在卡背星盘中央，留空则背面不刻字</span>
+          </div>
+          <input
+            value={card.faction ?? ''}
+            maxLength={MAX_FACTION_CHARS}
+            placeholder="例如：魏 / 曹魏"
+            onChange={(e) => set({ faction: e.target.value || undefined })}
+          />
+          <div className="chip-grid" style={{ marginTop: 6 }}>
+            {FACTION_SUGGESTIONS.map((f) => (
+              <button
+                key={f}
+                className={`chip${card.faction === f ? ' on' : ''}`}
+                title={card.faction === f ? '再点一次清除' : `设为「${f}」`}
+                onClick={() => set({ faction: card.faction === f ? undefined : f })}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="field">
           <div className="field-label">年代</div>

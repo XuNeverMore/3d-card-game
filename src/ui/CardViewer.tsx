@@ -7,6 +7,7 @@ import {
   getBackCanvas, getCardCanvas, loadPortrait, loadStyle,
   subscribePortraits, subscribeStyles, TEX_W,
   loadDeckStyles, resolveStyleId, resolveCardArt, subscribeDeckStyles,
+  loadBackStyles, subscribeBackStyles,
 } from '../three/cardTexture';
 
 const clampZoom = (zoom: number) => Math.min(2.5, Math.max(0.5, zoom));
@@ -53,7 +54,7 @@ export function CardViewer({ card, back, onClose }: {
       bctx.clearRect(0, 0, back.width, back.height);
       // 直接按查看画布的分辨率绘制卡面：不是把 1024 的位图拉大，而是重新画一遍
       fctx.drawImage(getCardCanvas(source, { width: face.width }), 0, 0);
-      bctx.drawImage(getBackCanvas('ink', resolveStyleId(source), back.width), 0, 0);
+      bctx.drawImage(getBackCanvas('ink', source.faction ?? null, back.width), 0, 0);
     };
     draw();
     const source = resolveCardArt(card);
@@ -64,15 +65,17 @@ export function CardViewer({ card, back, onClose }: {
     };
     loadCardStyle();
     void loadDeckStyles();
+    void loadBackStyles();
     const offPortrait = subscribePortraits(draw);
     const offStyle = subscribeStyles(draw);
+    const offBack = subscribeBackStyles(draw);
     const offDeck = subscribeDeckStyles(() => {
       const rc = resolveCardArt(card);
       if (rc.portrait) loadPortrait(rc.portrait);
       loadCardStyle();
       draw();
     });
-    return () => { offPortrait(); offStyle(); offDeck(); };
+    return () => { offPortrait(); offStyle(); offDeck(); offBack(); };
   }, [card, viewW, viewH]);
 
   useEffect(() => {
@@ -136,7 +139,8 @@ export function CardViewer({ card, back, onClose }: {
         >
           <canvas className="viewer-front" ref={front} width={viewW} height={viewH} aria-label={info.name} />
           <canvas className="viewer-back" ref={reverse} width={viewW} height={viewH} aria-label="统一卡背" />
-          {['left', 'right', 'top', 'bottom'].map((side) => <i key={side} className={`viewer-edge edge-${side}`} />)}
+          {/* 卡牌侧边：一圈贴在卡边的圆角描边，斜看时跟着卡面圆角走，不会在角上戳出直角 */}
+          <i className="viewer-rim" aria-hidden />
           {/* 荧光边缘：贴着卡牌轮廓的一圈辉光（贴在卡面上，随卡片一起旋转） */}
           <i className="viewer-glow" aria-hidden />
         </div>

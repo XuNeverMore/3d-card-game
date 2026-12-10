@@ -3,6 +3,7 @@ import type { Card } from '../core/schema';
 import {
   getBackCanvas, getCardCanvas, loadPortrait, loadStyle,
   subscribePortraits, subscribeStyles, loadDeckStyles, resolveStyleId, resolveCardArt, subscribeDeckStyles,
+  loadBackStyles, subscribeBackStyles,
 } from '../three/cardTexture';
 import { cardSize } from '../core/cardMetrics';
 import { toast } from './toast';
@@ -20,6 +21,8 @@ export type CardMediaPatch = Pick<Card, 'portrait' | 'video'>;
 export function CardFace({ card, onInspect }: { card: Card; onInspect?: (back: boolean) => void }) {
   const [back, setBack] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
+  // 卡背按势力取，标签跟着势力走：无势力才是「通用卡背」。
+  const faction = resolveCardArt(card).faction ?? null;
 
   useEffect(() => {
     const draw = () => {
@@ -30,7 +33,7 @@ export function CardFace({ card, onInspect }: { card: Card; onInspect?: (back: b
       // 边框金线与姓名印章在窄卡片上也不会糊。
       const width = canvas.current!.width;
       const src = back
-        ? getBackCanvas('ink', resolveStyleId(source), width)
+        ? getBackCanvas('ink', source.faction ?? null, width)
         : getCardCanvas(source, { width });
       ctx.clearRect(0, 0, PREVIEW_W, PREVIEW_H);
       ctx.drawImage(src, 0, 0, PREVIEW_W, PREVIEW_H);
@@ -44,22 +47,24 @@ export function CardFace({ card, onInspect }: { card: Card; onInspect?: (back: b
     };
     loadCardStyle();
     void loadDeckStyles();
+    void loadBackStyles();
     const offPortrait = subscribePortraits(draw);
     const offStyle = subscribeStyles(draw);
+    const offBack = subscribeBackStyles(draw);
     const offDeck = subscribeDeckStyles(() => {
       const rc = resolveCardArt(card);
       if (rc.portrait) loadPortrait(rc.portrait);
       loadCardStyle();
       draw();
     });
-    return () => { offPortrait(); offStyle(); offDeck(); };
+    return () => { offPortrait(); offStyle(); offDeck(); offBack(); };
   }, [card, back]);
 
   return (
     <div className="card-face-preview">
       <div className="card-face-surface">
         {onInspect && <button className="inspect-card-hit" aria-label={`立体查看：${card.name}`} title="立体查看" onClick={() => onInspect(back)} />}
-        <canvas ref={canvas} width={PREVIEW_W} height={PREVIEW_H} aria-label={back ? '统一卡背' : card.name} />
+        <canvas ref={canvas} width={PREVIEW_W} height={PREVIEW_H} aria-label={back ? `${faction ?? '通用'}卡背` : card.name} />
       </div>
       <button type="button" className="btn small" onClick={() => setBack(!back)}>{back ? '看正面' : '看背面'}</button>
     </div>

@@ -1,0 +1,159 @@
+'use client';
+
+/** 卡牌特效总览：目录、筛选、实时预览与调用示例，全部来自 src/fx 注册表。 */
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import Link from 'next/link';
+import type { Card } from '../core/schema';
+import { api } from '../api';
+import { localDemo } from '../core/demo';
+import { BrandHome } from './BrandHome';
+import { frameBus } from '../three/bus';
+import { EffectPreview } from '../fx/EffectPreview';
+import { FX_CATALOG, FX_GROUP_META, findFx, isCardFx, type FxGroup, type FxId } from '../fx/catalog';
+
+type Filter = 'all' | FxGroup;
+const FILTERS: Filter[] = ['all', 'card', 'weather', 'battle', 'ambient'];
+
+export function EffectsPage() {
+  const [filter, setFilter] = useState<Filter>('all');
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<FxId>(FX_CATALOG[0].id);
+  const [strength, setStrength] = useState(1);
+  const [cardSize, setCardSize] = useState(85);
+  const [paused, setPaused] = useState(false);
+  const [replayKey, setReplayKey] = useState(0);
+  const [copied, setCopied] = useState(false);
+  // 预览卡优先用内置样例里的真实卡；服务端不可用时退回本地兜底样例
+  const [cards, setCards] = useState<Card[]>(() => localDemo().deck.cards as Card[]);
+  const [cardId, setCardId] = useState('caocao');
+
+  useEffect(() => {
+    // 预览不依赖播放器的帧状态，避免从项目页切过来时承接到旧的卡牌坐标
+    frameBus.state = null;
+    api.sample('chibi').then((s) => {
+      const deck = (s.project as { deck?: { cards?: Card[] } })?.deck;
+      if (deck?.cards?.length) setCards(deck.cards);
+    }).catch(() => { /* 离线时用兜底卡 */ });
+  }, []);
+
+  const meta = findFx(selected) ?? FX_CATALOG[0];
+  const card = cards.find((c) => c.id === cardId) ?? cards[0];
+  const list = useMemo(() => FX_CATALOG.filter((fx) => {
+    if (filter !== 'all' && fx.group !== filter) return false;
+    const q = query.trim().toLowerCase();
+    return !q || `${fx.label} ${fx.hint} ${fx.id}`.toLowerCase().includes(q);
+  }), [filter, query]);
+
+  const choose = (id: FxId) => {
+    setSelected(id);
+    setStrength(1);
+    setPaused(false);
+    setReplayKey((k) => k + 1);
+    setCopied(false);
+  };
+  const copyUsage = () => {
+    void navigator.clipboard?.writeText(meta.usage).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    }).catch(() => setCopied(false));
+  };
+
+  return (
+    <main className="library-page fx-page">
+      <div className="modal-head">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <BrandHome />
+          <h1 className="modal-title">卡牌特效</h1>
+          <span className="badge">{FX_CATALOG.length} 种可复用效果 · 实时预览</span>
+        </div>
+      </div>
+
+      <div className="fx-toolbar">
+        <label className="fx-field fx-card-size">
+          <span>卡牌大小 <b>{cardSize}%</b></span>
+          <input type="range" min={1} max={150} step={1} value={cardSize} aria-label="卡牌大小" aria-valuetext={`${cardSize}%，卡牌高度占画面最短边的百分比`} onChange={(e) => setCardSize(Number(e.target.value))} />
+        </label>
+        <input className="fx-search" placeholder="搜索特效名称 / 关键词" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <div className="fx-filters">
+          {FILTERS.map((f) => (
+            <button key={f} className={`btn small ${filter === f ? 'active' : ''}`} onClick={() => setFilter(f)}>
+              {f === 'all' ? '全部' : FX_GROUP_META[f].label}
+              <span className="fx-count">{f === 'all' ? FX_CATALOG.length : FX_CATALOG.filter((x) => x.group === f).length}</span>
+            </button>
+          ))}
+        </div>
+        <div className="spacer" />
+        <Link className="btn small" href="/styles">卡面样式</Link>
+        <Link className="btn small" href="/ink">水墨插画</Link>
+        <Link className="btn small" href="/library">前往牌库</Link>
+      </div>
+
+      <div className="fx-body">
+        <aside className="fx-list">
+          {(['card', 'weather', 'battle', 'ambient'] as FxGroup[]).map((group) => {
+            const items = list.filter((fx) => fx.group === group);
+            if (!items.length) return null;
+            return (
+              <div key={group} className="fx-list-group">
+                <div className="fx-list-title">
+                  {FX_GROUP_META[group].label}
+                  <span>{items.length}</span>
+                </div>
+                {items.map((fx) => (
+                  <button key={fx.id} className={`fx-item ${selected === fx.id ? 'active' : ''}`} onClick={() => choose(fx.id)}>
+                    <span className="fx-item-label">{fx.label}</span>
+                    <span className="fx-item-hint">{fx.hint}</span>
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+          {list.length === 0 && <div className="empty">没有匹配的特效。</div>}
+        </aside>
+
+        <section className="fx-detail">
+          <div className="fx-detail-head">
+            <div>
+              <div className="fx-detail-kicker">{FX_GROUP_META[meta.group].label}</div>
+              <h2>{meta.label}</h2>
+            </div>
+            <div className="fx-detail-actions">
+              <button className="btn small" onClick={() => setPaused((p) => !p)}>{paused ? '继续' : '暂停'}</button>
+              <button className="btn small" onClick={() => { setReplayKey((k) => k + 1); setPaused(false); }}>重播</button>
+            </div>
+          </div>
+
+          <div className={`fx-stage ${isCardFx(meta.id) ? 'is-card-fx' : ''}`} style={{ '--fx-card-height': `${cardSize}cqmin` } as CSSProperties}>
+            <EffectPreview key={`${meta.id}-${replayKey}`} id={meta.id} card={card} strength={strength} paused={paused} cardSize={cardSize} />
+          </div>
+
+          <div className="fx-controls">
+            {isCardFx(meta.id) ? (
+              <label className="fx-field">
+                <span>预览卡牌</span>
+                <select value={card.id} onChange={(e) => setCardId(e.target.value)}>
+                  {cards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+            ) : (
+              <label className="fx-field fx-strength">
+                <span>强度 <b>{strength.toFixed(2)}</b></span>
+                <input type="range" min={0.1} max={1.5} step={0.05} value={strength} onChange={(e) => setStrength(Number(e.target.value))} />
+              </label>
+            )}
+            <p className="fx-detail-text">{meta.detail}</p>
+          </div>
+
+          <div className="fx-usage">
+            <div className="fx-usage-head">
+              <span>调用方式</span>
+              <button className="btn small ghost" onClick={copyUsage}>{copied ? '已复制' : '复制'}</button>
+            </div>
+            <pre><code>{meta.usage}</code></pre>
+            <div className="hint">特效实现统一放在 <code>src/fx/</code>；场景粒子沿用 <code>EffectLayer</code>，卡牌特效可直接嵌入任意页面。</div>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}

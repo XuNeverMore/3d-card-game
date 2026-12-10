@@ -3,7 +3,22 @@ import { store } from '../../../../lib/store.mjs';
 import {
   DEFAULT_NAME_SEAL_INSET, MAX_NAME_SEAL_INSET,
   DEFAULT_NAME_SEAL_PAD_X, DEFAULT_NAME_SEAL_PAD_Y, MIN_NAME_SEAL_PAD, MAX_NAME_SEAL_PAD,
+  isBackPresetId,
+  isHexColor,
 } from '../../../../src/core/schema';
+
+/** 盘色覆盖表：键限制为短势力名，值必须是 #rgb / #rrggbb；整张表最多 40 项 */
+function cleanDiskColors(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof k !== 'string' || !k.trim() || k.length > 8) continue;
+    if (!isHexColor(v)) continue;
+    out[k.trim()] = v;
+    if (Object.keys(out).length >= 40) break;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const style = store.getStyle((await params).id);
@@ -22,6 +37,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (typeof patch.description === 'string') next.description = patch.description.slice(0, 200);
   if ('frontFrame' in patch) next.frontFrame = patch.frontFrame || undefined;
   if ('back' in patch) next.back = patch.back || undefined;
+  // 卡背预设与来源：null / 非法值都视为清空
+  if ('backPreset' in patch) next.backPreset = isBackPresetId(patch.backPreset) ? patch.backPreset : undefined;
+  if ('backMode' in patch) next.backMode = patch.backMode === 'image' || patch.backMode === 'preset' ? patch.backMode : undefined;
+  // 只有 true / false 是有效值；传 null 或其它视为恢复默认（开）
+  if ('backFaction' in patch) next.backFaction = patch.backFaction === false ? false : undefined;
+  // 盘色覆盖表：整表替换；传 null / 空表视为全部恢复默认
+  if ('factionDisk' in patch) next.factionDisk = cleanDiskColors(patch.factionDisk);
   if (patch.decoration && typeof patch.decoration === 'object') {
     const dec = patch.decoration;
     next.decoration = {

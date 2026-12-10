@@ -41,6 +41,21 @@ describe('校验', () => {
     expect(res.project!.deck.stage.layout).toBe('arc');
   });
 
+  it('水墨插画配置在载入项目后仍然保留（不会被校验剥掉）', () => {
+    const data = fixture() as ReturnType<typeof fixture> & { deck: { stage: Record<string, unknown>; cards: Record<string, unknown>[] } };
+    const ink = { series: 'ink-battlefield', variant: 'aftermath', palette: 'jade', customColor: '#7fb6a4', animated: true };
+    data.deck.stage.aspect = '9:16';
+    data.deck.stage.backdropInk = ink;
+    data.deck.cards[0].frontInk = ink;
+    data.deck.cards[1].backInk = ink;
+    const res = parseProject(data);
+    expect(res.ok).toBe(true);
+    expect(res.project!.deck.stage.aspect).toBe('9:16');
+    expect(res.project!.deck.stage.backdropInk).toEqual(ink);
+    expect(res.project!.deck.cards[0].frontInk).toEqual(ink);
+    expect(res.project!.deck.cards[1].backInk).toEqual(ink);
+  });
+
   it('容忍 agent 的代码块包裹与冗余说明', () => {
     const text = `好的，这是结果：\n\`\`\`json\n${JSON.stringify(fixture())}\n\`\`\`\n希望满意。`;
     const json = extractJson(text);
@@ -341,6 +356,35 @@ describe('录制合成器（字幕 / 标题卡要真的进画面）', () => {
     } finally {
       doc.document = prev;
     }
+  });
+});
+
+describe('水墨插画主题', () => {
+  it('主题列表：水墨山水只留原版，另有战后战场', async () => {
+    const { INK_SERIES } = await import('../src/cards/inkArt');
+    expect(INK_SERIES.map((s) => s.id)).toEqual(['ink-wash', 'ink-battlefield']);
+    expect(INK_SERIES[0].variants.map((v) => v.id)).toEqual(['distant']);
+    const battle = INK_SERIES[1].variants[0];
+    expect(battle.id).toBe('aftermath');
+  });
+
+  it('战后战场能画出残阳、焦土与道具（不是纯色块）', async () => {
+    const { createCanvas } = await import('@napi-rs/canvas');
+    const { drawInkArt } = await import('../src/cards/inkArt');
+    const w = 480, h = 720;
+    const canvas = createCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+    drawInkArt(ctx, { series: 'ink-battlefield', variant: 'aftermath', palette: 'ember', animated: false }, { w, h, frame: 'card' });
+    const px = (x: number, y: number) => Array.from(ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data);
+    const sky = px(w * 0.5, h * 0.12);
+    const sun = px(w * 0.32, h * 0.48);
+    const ground = px(w * 0.5, h * 0.9);
+    expect(sun[0] - sun[1]).toBeGreaterThan(sky[0] - sky[1] + 40); // 朱砂日轮与纸色有明显色差
+    expect(ground[0] + ground[1] + ground[2]).toBeLessThan(sun[0] + sun[1] + sun[2]); // 焦土比残阳暗
+    const row = ctx.getImageData(0, Math.round(h * 0.72), w, 1).data;
+    const lums: number[] = [];
+    for (let i = 0; i < row.length; i += 4) lums.push(row[i]);
+    expect(Math.max(...lums) - Math.min(...lums)).toBeGreaterThan(30); // 戟杆与墨岸有明暗层次
   });
 });
 

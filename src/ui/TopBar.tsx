@@ -39,7 +39,9 @@ export function TopBar({ tab, onTab, onHome, home = false }: Props) {
           ✦ AI 拆解
         </button>
         <Link className="btn" href="/library" title="牌库 / 导入导出 (Ctrl+K)">❐ 牌库</Link>
-        <Link className="btn" href="/styles" title="浏览和编辑卡牌样式">◈ 卡面样式</Link>
+        <Link className="btn" href="/styles" title="浏览和编辑卡牌正面样式">◈ 卡面样式</Link>
+        <Link className="btn" href="/backs" title="按势力管理卡背">▦ 卡背</Link>
+        <Link className="btn" href="/effects" title="浏览与预览全部可复用特效">✧ 卡牌特效</Link>
         <div className="spacer" />
       </div>
     );
@@ -86,6 +88,7 @@ export function TopBar({ tab, onTab, onHome, home = false }: Props) {
       <button className="btn" onClick={() => setPanel('libraryOpen', true)} title="牌库 / 导入导出 (Ctrl+K)">
         ❐ 牌库
       </button>
+      <Link className="btn" href="/backs" title="按势力管理卡背">▦ 卡背</Link>
       <button className="btn" onClick={() => setUi({ inspector: !ui.inspector })} title="显示/隐藏检查器">
         {ui.inspector ? '◧' : '◨'}
       </button>

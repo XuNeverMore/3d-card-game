@@ -4,13 +4,21 @@
  */
 import { z } from 'zod';
 import {
-  CARD_KINDS, EFFECTS, LAYOUTS, CAMERA_PRESETS, PALETTES, TERRAINS, TIMES, WEATHERS,
+  CARD_KINDS, EFFECTS, LAYOUTS, CAMERA_PRESETS, PALETTES, TERRAINS, TIMES, WEATHERS, ASPECTS,
   DEFAULT_STAGE, DEFAULT_THEME,
   type Beat, type Card, type Deck, type Project, type Script, type Stage, type Theme,
 } from './schema';
 import { slugify } from './canonical';
 
 const zStat = z.object({ label: z.string().max(16), value: z.string().max(24) });
+/** 水墨插画配置：必须声明进 schema，否则 parseProject 会把这些字段剥掉 */
+const zInkArt = z.object({
+  series: z.string().max(64),
+  variant: z.string().max(64),
+  palette: z.enum(PALETTES).catch('ink'),
+  customColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  animated: z.boolean().optional(),
+});
 
 export const CardSchema = z.object({
   id: z.string().min(1).max(64).optional(),
@@ -29,6 +37,8 @@ export const CardSchema = z.object({
   terrain: z.enum(TERRAINS).optional(),
   caption: z.string().max(48).optional(),
   styleId: z.string().max(64).optional(),
+  frontInk: zInkArt.optional(),
+  backInk: zInkArt.optional(),
 });
 
 const beatBase = {
@@ -97,6 +107,8 @@ export const StageSchema = z.object({
   cardScale: z.number().min(0.5).max(2).catch(1),
   showLabels: z.boolean().catch(true),
   vignette: z.number().min(0).max(1).catch(0.55),
+  aspect: z.enum(ASPECTS).optional(),
+  backdropInk: zInkArt.optional(),
 });
 
 export const DeckSchema = z.object({

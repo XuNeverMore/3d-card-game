@@ -132,10 +132,31 @@ export function WelcomeScreen() {
           />
           <ActionCard
             title="卡面样式"
-            desc="浏览和编辑卡背、正面边框、右下角装饰物，并可一键同步到牌库卡片"
+            desc="编辑卡牌正面：金线边框、右下角装饰物、姓名印章的位置与大小"
             glyph="◈"
             onClick={() => router.push('/styles')}
             accent="#9b8fd4"
+          />
+          <ActionCard
+            title="卡背"
+            desc="按势力各存一份卡背：星盘刻势力字、盘面配色自定，卡牌按所属势力自动匹配"
+            glyph="▤"
+            onClick={() => router.push('/backs')}
+            accent="#c9a227"
+          />
+          <ActionCard
+            title="水墨插画"
+            desc="挑选程序化水墨系列、配色与动态效果，应用到卡牌正反面或舞台背景"
+            glyph="≋"
+            onClick={() => router.push('/ink')}
+            accent="#7fb6a4"
+          />
+          <ActionCard
+            title="卡牌特效"
+            desc="总览全部可复用特效，实时预览放大查看介绍与天气、战场粒子效果"
+            glyph="✧"
+            onClick={() => router.push('/effects')}
+            accent="#c9a86a"
           />
         </div>
 

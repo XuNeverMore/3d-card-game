@@ -80,25 +80,30 @@ export const api = {
   async applyStyle(id: string) {
     return req<{ decks: number; cards: number }>(`/api/card-styles/${encodeURIComponent(id)}/apply`, { method: 'POST' });
   },
+  /* 卡背（与卡面样式独立，一套卡背归属一个势力） */
+  async listBackStyles() {
+    return req<BackStyle[]>('/api/back-styles');
+  },
+  async createBackStyle(back: Omit<BackStyle, 'id'>) {
+    return req<BackStyle>('/api/back-styles', { method: 'POST', body: JSON.stringify(back) });
+  },
+  async updateBackStyle(id: string, patch: Partial<BackStyle>) {
+    return req<BackStyle>(`/api/back-styles/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
+  },
+  async deleteBackStyle(id: string) {
+    return req<{ ok: boolean }>(`/api/back-styles/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  /* 水墨插画 */
+  async applyInk(target: 'front' | 'back' | 'backdrop', config: unknown) {
+    return req<{ decks: number; cards: number }>('/api/ink/apply', {
+      method: 'POST', body: JSON.stringify({ target, config }),
+    });
+  },
 };
 
-export interface CardStyle {
-  id: string;
-  name: string;
-  description?: string;
-  frontFrame?: string;
-  back?: string;
-  decoration?: {
-    asset: string;
-    scale: number;
-    visible: boolean;
-    offsetX?: number;
-    offsetY?: number;
-  };
-  nameSeal?: { insetX: number; insetY: number; padX: number; padY: number };
-  createdAt?: string;
-  updatedAt?: string;
-}
+/** 卡面样式直接用核心数据模型的类型，避免两处定义漂移（卡背预设等字段都在 schema 里） */
+export type { CardStyle };
+import type { CardStyle, BackStyle } from './core/schema';
 
 export interface DeckRecord {
   id: string;
