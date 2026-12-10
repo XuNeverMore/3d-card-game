@@ -15,6 +15,9 @@ import { frameBus } from './bus';
 import { cardSize, drawCard } from '../cards/cardArt';
 import { transport } from '../player';
 import { useStudio } from '../store';
+import { Html } from '@react-three/drei';
+import { EffectPreview } from '../fx/EffectPreview';
+import type { CardFxId } from '../fx/catalog';
 
 const W = CARD_W;
 const H = CARD_H;
@@ -28,6 +31,9 @@ interface CardMeshProps {
   instanceId?: string;
   /** 是否显示卡牌外侧的荧光叠加层；模拟器可关闭，避免出现附着的半透明区域 */
   showGlow?: boolean;
+  /** 独立的卡牌自身特效，来自 src/fx/catalog.ts 的 CARD_FX */
+  cardFx?: CardFxId;
+  cardFxPaused?: boolean;
   palette: PaletteId;
   hovered: boolean;
   selected: boolean;
@@ -39,7 +45,7 @@ interface CardMeshProps {
   focusPose: { x: number; y: number; z: number; rx: number; ry: number; s: number; glow: number } | null;
 }
 
-export function CardMesh({ card, instanceId, showGlow = true, palette, hovered, selected, onHover, onSelect, onInfo, focusPose }: CardMeshProps) {
+export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaused = false, palette, hovered, selected, onHover, onSelect, onInfo, focusPose }: CardMeshProps) {
   const group = useRef<THREE.Group>(null);
   // 讲解位姿也要插值，否则从时间轴切到讲解的瞬间卡片会瞬移
   const focused = useRef({ active: false, t: 0 });
@@ -341,6 +347,7 @@ export function CardMesh({ card, instanceId, showGlow = true, palette, hovered, 
       <mesh
         geometry={geometry}
         material={mats}
+        visible={!cardFx}
         castShadow
         receiveShadow
         onPointerOver={handleOver}
@@ -356,6 +363,31 @@ export function CardMesh({ card, instanceId, showGlow = true, palette, hovered, 
           onInfo(instanceId ?? card.id);
         }}
       />
+      {/* 卡牌自身特效来自 CARD_FX；特效组件在同一世界位姿显示，并替代普通卡面以避免双层重影 */}
+      {cardFx && (
+        <Html
+          transform
+          position={[0, 0, THICK / 2 + 0.002]}
+          distanceFactor={10}
+          zIndexRange={[40, 0]}
+          pointerEvents="auto"
+        >
+          <div
+            className="sim-card-fx-frame is-card-fx"
+            style={{
+              width: 218,
+              height: 123,
+              overflow: 'visible',
+              containerType: 'size',
+              ['--fx-card-height' as string]: '93.6px',
+              transform: 'translate(-50%, -50%)',
+            }}
+          >
+            <EffectPreview id={cardFx} card={card} paused={cardFxPaused} />
+          </div>
+        </Html>
+      )}
+
       {/* 可选荧光边缘叠加层；舞台模拟器关闭此层，避免卡面上出现半透明附着区域 */}
       {showGlow && (
         <mesh ref={glowRef} position={[0, 0, THICK * 0.8]} renderOrder={1}>

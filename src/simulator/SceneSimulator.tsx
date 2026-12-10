@@ -266,6 +266,8 @@ export function SceneSimulator({ state, backgroundTexture, onCardClick = noop, o
           card={card.card}
           instanceId={card.id}
           showGlow={false}
+          cardFx={card.cardFx}
+          cardFxPaused={!state.playing}
           palette={state.env.palette}
           hovered={state.selectedCardId === card.id}
           selected={state.selectedCardId === card.id}

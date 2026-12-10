@@ -9,6 +9,7 @@
 import type {
   Card, PaletteId, TerrainId, TimeOfDay, WeatherId, EffectId,
 } from '../core/schema';
+import type { CardFxId } from '../fx/catalog';
 
 // 向外再导出一次，供控制面板等直接从 ./types 一站式引入
 export type { TerrainId, WeatherId, TimeOfDay, PaletteId, EffectId };
@@ -34,6 +35,8 @@ export interface SimCard {
   o: number;
   /** 是否选中（用于编辑面板高亮） */
   selected: boolean;
+  /** 卡牌自身特效（来自 src/fx/catalog.ts 的 CARD_FX，与舞台特效分离） */
+  cardFx?: CardFxId;
 }
 
 /* --------------------------------- 舞台环境 --------------------------------- */

@@ -1536,7 +1536,23 @@ body.recording { background: #000; }
   cursor: pointer;
   text-align: left;
 }
-.sim-effect-choice:hover { border-color: var(--accent); background: var(--panel-3); }
+.sim-effect-choice:hover, .sim-effect-choice.active { border-color: var(--accent); background: var(--panel-3); }
+.sim-card-fx-frame {
+  position: relative;
+  pointer-events: auto;
+  background: transparent;
+}
+.sim-card-fx-frame > .fx-focus,
+.sim-card-fx-frame > .fx-dissolve,
+.sim-card-fx-frame > .fx-sand,
+.sim-card-fx-frame > .fx-burn,
+.sim-card-fx-frame > .fx-ice,
+.sim-card-fx-frame > .fx-blood,
+.sim-card-fx-frame > .fx-arrow,
+.sim-card-fx-frame > .fx-blue-aura {
+  position: absolute;
+  inset: 0;
+}
 .sim-effect-choice-title { font-weight: 700; font-size: 13px; }
 .sim-effect-choice-kind { color: var(--accent); font-size: 10px; letter-spacing: 1px; }
 .sim-effect-choice-hint { color: var(--text-faint); font-size: 11px; line-height: 1.5; }
