@@ -135,7 +135,7 @@ export const DEFAULT_SIM_STATE: SimulatorState = {
     px: 0, py: 12, pz: 14,
     tx: 0, ty: 0, tz: 0,
     fov: 34,
-    orbit: false,
+    orbit: true,
   },
   texts: [],
   effects: [],

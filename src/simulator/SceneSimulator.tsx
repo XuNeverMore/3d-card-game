@@ -117,9 +117,15 @@ export function SceneSimulator({ state, backgroundTexture, onCardClick = noop, o
     camTarget.current.ty += (want.ty - camTarget.current.ty) * k;
     camTarget.current.tz += (want.tz - camTarget.current.tz) * k;
     camTarget.current.fov += (want.fov - camTarget.current.fov) * k;
-    camera.position.set(camTarget.current.px, camTarget.current.py, camTarget.current.pz);
-    _look.set(camTarget.current.tx, camTarget.current.ty, camTarget.current.tz);
-    camera.lookAt(_look);
+
+    if (!state.camera.orbit) {
+      // 非轨道模式：由 state.camera 驱动相机位置（运镜）
+      camera.position.set(camTarget.current.px, camTarget.current.py, camTarget.current.pz);
+      _look.set(camTarget.current.tx, camTarget.current.ty, camTarget.current.tz);
+      camera.lookAt(_look);
+    }
+    // 轨道模式下由 OrbitControls 掌控相机（鼠标拖拽旋转、滚轮缩放、右键平移），此处不覆盖 position/lookAt
+
     if (Math.abs(camera.fov - camTarget.current.fov) > 0.01) {
       camera.fov = camTarget.current.fov;
       camera.updateProjectionMatrix();
