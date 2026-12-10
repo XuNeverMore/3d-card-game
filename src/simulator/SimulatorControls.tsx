@@ -5,7 +5,7 @@
  * 可独立替换或定制：只需提供同形状的 state/actions 即可。
  *
  * 左侧菜单按功能分类，每类用 tab 切换展示：
- *   - 卡牌：从牌库导入 → 菜单小图 → 拖入舞台 / 从舞台移除；缩放预设统一修改
+ *   - 卡牌：从牌库导入（浮层，支持按牌组导入整组 / 多选）→ 菜单小图 → 拖入舞台 / 从舞台移除；缩放预设统一修改
  *   - 环境：地形、天气、白天黑夜、调色板、舞台贴图
  *   - 运镜：相机位移/注视点/FOV、轨道控制、播放速度
  *   - 特效：天气/战场粒子特效
@@ -78,8 +78,8 @@ const SCALE_PRESETS: { label: string; value: number }[] = [
 
 type SimulatorControlsProps = {
   state: SimulatorState;
-  /** 从牌库导入：选中某张卡牌后加入菜单卡牌库（不直接上舞台） */
-  addToLibrary: (card: Card) => void;
+  /** 从牌库导入：将选中的多张卡牌批量加入菜单卡牌库（不直接上舞台） */
+  addManyToLibrary: (cards: Card[]) => void;
   /** 从菜单卡牌库拖入舞台（应用当前缩放预设） */
   dragToStage: (cardId: string) => void;
   /** 从舞台移除卡牌 */
@@ -120,7 +120,7 @@ type SimulatorControlsProps = {
 
 export function SimulatorControls({
   state,
-  addToLibrary, dragToStage, removeFromStage, setScalePreset, applyScalePreset, setDragCardId,
+  addManyToLibrary, dragToStage, removeFromStage, setScalePreset, applyScalePreset, setDragCardId,
   loadLibrary, importingFromLibrary, libraryDecks, libraryError,
   onCardClick, onCardDoubleClick,
   ...rest
@@ -133,8 +133,10 @@ export function SimulatorControls({
   } = rest;
 
   const [tab, setTab] = useState<SimTab>('cards');
-  // 牌库选择展开/收起
+  // 牌库浮层展开/收起
   const [libraryPickerOpen, setLibraryPickerOpen] = useState(false);
+  // 多选：当前选中的卡牌 id 集合
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const selectedCard = state.cards.find((c) => c.id === state.selectedCardId);
 
@@ -148,11 +150,40 @@ export function SimulatorControls({
 
   /* ==================== 卡牌 tab 内容 ==================== */
 
-  const handleAddFromLibrary = useCallback((c: Card) => {
-    addToLibrary(c);
-    // 加入菜单后收起牌库选择，避免重复误触
+  const toggleSelect = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const selectAllInDeck = useCallback((cardIds: string[]) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      cardIds.forEach((id) => next.add(id));
+      return next;
+    });
+  }, []);
+
+  const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
+
+  const handleImportWholeDeck = useCallback((cards: Card[]) => {
+    addManyToLibrary(cards);
     setLibraryPickerOpen(false);
-  }, [addToLibrary]);
+    clearSelection();
+  }, [addManyToLibrary, clearSelection]);
+
+  const handleImportSelected = useCallback(() => {
+    if (selectedIds.size === 0) return;
+    const selectedCards = Array.from(decksById.values())
+      .flatMap((g) => g.cards)
+      .filter((c) => selectedIds.has(c.id));
+    addManyToLibrary(selectedCards);
+    setLibraryPickerOpen(false);
+    clearSelection();
+  }, [selectedIds, decksById, addManyToLibrary, clearSelection]);
 
   const handleDragToStage = useCallback((c: SimCard) => {
     dragToStage(c.id);
@@ -168,6 +199,80 @@ export function SimulatorControls({
 
   const libraryCards = state.libraryCards;
   const stageCards = state.cards;
+
+  /* ==================== 牌库浮层（覆盖整个控制面板）==================== */
+
+  const renderLibraryPicker = () => (
+    <div className="library-modal-overlay" onClick={() => setLibraryPickerOpen(false)}>
+      <div className="library-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="library-modal-header">
+          <span className="library-modal-title">选择牌库卡牌</span>
+          <button className="btn small ghost" onClick={() => setLibraryPickerOpen(false)}>关闭</button>
+        </div>
+        {libraryError && <div className="library-error">{libraryError}</div>}
+        <div className="library-deck-list">
+          {Array.from(decksById.values()).map((g) => (
+            <div key={g.deckId} className="library-deck-group">
+              <div className="deck-header">
+                <span className="deck-title">{g.deckTitle}</span>
+                <button
+                  className="btn small primary"
+                  onClick={() => handleImportWholeDeck(g.cards)}
+                  disabled={importingFromLibrary}
+                >
+                  导入整组（{g.cards.length}）
+                </button>
+              </div>
+              <div className="library-card-grid">
+                {g.cards.map((c) => {
+                  const isSelected = selectedIds.has(c.id);
+                  return (
+                    <div
+                      key={c.id}
+                      className={`library-card-item ${isSelected ? 'selected' : ''}`}
+                      onClick={() => toggleSelect(c.id)}
+                      title={c.name}
+                    >
+                      <div className="library-card-item-thumb">
+                        {c.portrait ? (
+                          <img
+                            src={c.portrait}
+                            alt={c.name}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                          />
+                        ) : (
+                          <span style={{ fontSize: 20, color: 'var(--gold)' }}>〓</span>
+                        )}
+                      </div>
+                      <div className="library-card-item-name">{c.name}</div>
+                      <input
+                        type="checkbox"
+                        className="library-card-item-checkbox"
+                        checked={isSelected}
+                        onChange={(e) => { e.stopPropagation(); toggleSelect(c.id); }}
+                        title={isSelected ? '取消选择' : '选择'}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          {decksById.size === 0 && <div className="library-empty">牌库暂无卡牌，点击“从牌库导入”加载</div>}
+        </div>
+        <div className="library-modal-footer">
+          <span className="library-selected-count">{selectedIds.size} 张已选中</span>
+          <button
+            className="btn small primary"
+            onClick={handleImportSelected}
+            disabled={selectedIds.size === 0 || importingFromLibrary}
+          >
+            导入选中的 {selectedIds.size} 张
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="sim-controls">
@@ -197,7 +302,7 @@ export function SimulatorControls({
         ))}
       </div>
 
-      {/* ===== 卡牌：牌库导入 + 菜单库 + 舞台列表 ===== */}
+      {/* ===== 卡牌：牌库导入（浮层） + 菜单库 + 舞台列表 ===== */}
       {tab === 'cards' && (
         <section className="sim-section sim-section-cards">
           <div className="sim-section-head">卡牌 · 从牌库导入</div>
@@ -224,52 +329,16 @@ export function SimulatorControls({
             </button>
           </div>
 
-          {/* 牌库选择：从牌库挑卡牌加入菜单 */}
+          {/* 牌库导入按钮：点击弹出浮层 */}
           <div className="sim-library-picker-wrap">
             <button
               className="btn small"
-              onClick={() => { setLibraryPickerOpen(!libraryPickerOpen); void loadLibrary(); }}
+              onClick={() => { setLibraryPickerOpen(true); void loadLibrary(); }}
               disabled={importingFromLibrary}
             >
-              {libraryPickerOpen ? '收起牌库' : '从牌库导入'}
-              {importingFromLibrary ? '（加载中…）' : ''}
+              {importingFromLibrary ? '加载牌库中…' : '从牌库导入'}
             </button>
-            {libraryPickerOpen && (
-              <div className="sim-library-picker">
-                {libraryError && <div className="library-error">{libraryError}</div>}
-                {decksById.size === 0 && !importingFromLibrary && (
-                  <div className="library-empty">牌库暂无卡牌，点击“从牌库导入”加载</div>
-                )}
-                {Array.from(decksById.values()).map((g) => (
-                  <div key={g.deckId} className="library-deck-group">
-                    <div className="library-deck-title">{g.deckTitle}</div>
-                    <div className="library-card-grid">
-                      {g.cards.map((c) => (
-                        <div
-                          key={c.id}
-                          className="library-card-item"
-                          onClick={() => handleAddFromLibrary(c)}
-                          title={c.name}
-                        >
-                          <div className="library-card-item-thumb">
-                            {c.portrait ? (
-                              <img
-                                src={c.portrait}
-                                alt={c.name}
-                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                              />
-                            ) : (
-                              <span style={{ fontSize: 20, color: 'var(--gold)' }}>〓</span>
-                            )}
-                          </div>
-                          <div className="library-card-item-name">{c.name}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+            {libraryPickerOpen && renderLibraryPicker()}
           </div>
 
           <div className="sim-card-columns">

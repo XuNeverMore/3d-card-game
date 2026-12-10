@@ -59,6 +59,11 @@ export function simulatorReducer(state: SimulatorState, action: SimulatorAction)
         ...state,
         libraryCards: [...state.libraryCards, action.card],
       };
+    case 'ADD_MANY_TO_LIBRARY':
+      return {
+        ...state,
+        libraryCards: [...state.libraryCards, ...action.cards],
+      };
     case 'DRAG_TO_STAGE': {
       const src = state.libraryCards.find((c) => c.id === action.cardId);
       if (!src) return state;
@@ -141,6 +146,11 @@ export function useSimulator(initial?: Partial<SimulatorState>) {
     return c.id;
   }, []);
 
+  const addManyToLibrary = useCallback((cards: Card[]) => {
+    const simCards = cards.map((card) => newCard(card));
+    dispatch({ type: 'ADD_MANY_TO_LIBRARY', cards: simCards });
+  }, []);
+
   const dragToStage = useCallback((cardId: string) => {
     dispatch({ type: 'DRAG_TO_STAGE', cardId });
   }, []);
@@ -198,6 +208,7 @@ export function useSimulator(initial?: Partial<SimulatorState>) {
     selectCard,
     // 菜单卡牌库
     addToLibrary,
+    addManyToLibrary,
     dragToStage,
     removeFromStage,
     setScalePreset,

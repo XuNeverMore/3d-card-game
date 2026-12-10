@@ -107,7 +107,7 @@ export function Simulator({
     setCard,
     selectCard,
     // 菜单卡牌库
-    addToLibrary: addToLibraryAction,
+    addManyToLibrary: addManyToLibraryAction,
     dragToStage: dragToStageAction,
     removeFromStage: removeFromStageAction,
     setScalePreset: setScalePresetAction,
@@ -207,10 +207,10 @@ export function Simulator({
     }
   }, []);
 
-  const addToLibrary = useCallback((card: Card) => {
-    addToLibraryAction(card);
+  const addManyToLibrary = useCallback((cards: Card[]) => {
+    addManyToLibraryAction(cards);
     setLibraryDecks([]);
-  }, [addToLibraryAction]);
+  }, [addManyToLibraryAction]);
 
   const dragToStage = useCallback((cardId: string) => {
     dragToStageAction(cardId);
@@ -447,7 +447,7 @@ export function Simulator({
           </div>
           <SimulatorControls
             state={state}
-            addToLibrary={addToLibrary}
+            addManyToLibrary={addManyToLibrary}
             dragToStage={dragToStage}
             removeFromStage={removeFromStage}
             setScalePreset={setScalePreset}

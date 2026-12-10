@@ -160,6 +160,7 @@ export type SimulatorAction =
   | { type: 'SET_CARD'; id: string; patch: Partial<Omit<SimCard, 'id' | 'card' | 'selected'>> }
   | { type: 'SELECT_CARD'; id: string | null }
   | { type: 'ADD_TO_LIBRARY'; card: SimCard }
+  | { type: 'ADD_MANY_TO_LIBRARY'; cards: SimCard[] }
   | { type: 'DRAG_TO_STAGE'; cardId: string }
   | { type: 'REMOVE_FROM_STAGE'; id: string }
   | { type: 'SET_SCALE_PRESET'; value: number }
