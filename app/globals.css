@@ -947,6 +947,10 @@ body.recording { background: #000; }
   height: 100%;
   overflow: hidden;
   outline: none;
+  /* 建立独立层叠上下文：把卡牌特效 Html 层的超高 z-index 关在此容器内，
+     避免它盖住左侧控制面板（z-index: 20）并拦截点击 */
+  isolation: isolate;
+  z-index: 0;
 }
 
 /* ------------------------------ 卡牌特效总览 ------------------------------ */
