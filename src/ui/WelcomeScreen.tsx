@@ -138,15 +138,8 @@ export function WelcomeScreen() {
             accent="#9b8fd4"
           />
           <ActionCard
-            title="卡背"
-            desc="按势力各存一份卡背：星盘刻势力字、盘面配色自定，卡牌按所属势力自动匹配"
-            glyph="▤"
-            onClick={() => router.push('/backs')}
-            accent="#c9a227"
-          />
-          <ActionCard
-            title="水墨插画"
-            desc="挑选程序化水墨系列、配色与动态效果，应用到卡牌正反面或舞台背景"
+            title="程序插画"
+            desc="程序化插画系列：极地星轨卡背代码预设、水墨配色与动态效果，应用到卡牌正反面、卡背或舞台背景"
             glyph="≋"
             onClick={() => router.push('/ink')}
             accent="#7fb6a4"
