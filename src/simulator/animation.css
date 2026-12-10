@@ -1,0 +1,47 @@
+
+.simulator { --sim-panel-width: min(285px, 28vw); --sim-timeline-height: clamp(208px, 32vh, 360px); }
+.simulator .simulator-controls-wrap { top:44px; bottom:var(--sim-timeline-height); width:var(--sim-panel-width); }
+.sim-stage-area { position:absolute; inset:44px 0 var(--sim-timeline-height) 0; display:grid; place-items:center; container-type:size; }
+.sim-stage-area .simulator-canvas-wrap { container-type:size; background:#111; }
+.sim-timeline { position:absolute; inset:auto 0 0; height:var(--sim-timeline-height); z-index:21; display:flex; flex-direction:column; background:var(--panel); border-top:1px solid var(--line); color:var(--text); font-size:12px; }
+.sim-transport,.sim-key-tools { display:flex; align-items:center; gap:8px; padding:6px 12px; flex-wrap:wrap; }
+.sim-transport { border-bottom:1px solid var(--line); }
+.sim-transport strong { margin-right:6px; }
+.sim-transport output { font-variant-numeric:tabular-nums; color:var(--text-dim); min-width:94px; }
+.sim-timeline button,.sim-record-dialog button,.sim-timeline input:not([type=range]),.sim-timeline select { background:var(--panel-2); border:1px solid var(--line); color:var(--text); border-radius:4px; padding:2px 5px; }
+.sim-timeline button,.sim-record-dialog button { cursor:pointer; }
+.sim-timeline button.active,.sim-timeline button:hover { color:#d3ac72; border-color:currentColor; }
+.sim-timeline input[type=number] { width:62px; }
+.sim-timeline input[type=range] { accent-color:#c9a86a; }
+.sim-timeline .btn.primary,.sim-record-dialog .btn.primary { color:#251d13; background:#c9a86a; }
+.sim-timeline-body { display:grid; grid-template-columns:minmax(92px,14%) 1fr; min-height:0; flex:1; }
+.sim-track-list,.sim-track-detail { overflow:auto; }
+.sim-track-list { padding:5px; border-right:1px solid var(--line); }
+.sim-track-list button { display:block; width:100%; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin:2px 0; }
+.sim-track-row { display:grid; grid-template-columns:minmax(176px,22%) 1fr; align-items:center; gap:10px; min-height:26px; border-bottom:1px solid var(--line); padding:1px 12px 1px 7px; }
+.sim-ruler { position:sticky; top:0; background:var(--panel); z-index:2; }
+.sim-ruler input { margin:0; width:100%; }
+.sim-prop { display:grid; grid-template-columns:minmax(52px,1fr) minmax(52px,1fr) 24px; align-items:center; gap:4px; }
+.sim-prop label { white-space:nowrap; }
+.sim-prop input:not([type=checkbox]),.sim-prop select,.sim-prop input[type=number] { width:100%; min-width:0; }
+.sim-key-lane { position:relative; height:23px; cursor:crosshair; background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 10%); }
+.sim-key-lane i { position:absolute; top:0; bottom:0; border-left:1px solid #cfac69; pointer-events:none; }
+.sim-key-lane button { position:absolute; border:0; padding:1px; background:none; transform:translateX(-50%); color:#b2a392; touch-action:none; }
+.sim-key-tools { border-top:1px solid var(--line); color:var(--text-dim); min-height:28px; }
+.sim-record-mask { position:absolute; inset:0; background:#0008; display:grid; place-items:center; z-index:80; }
+.sim-record-dialog { border:1px solid var(--line); background:var(--panel); border-radius:8px; padding:20px; min-width:min(340px,94vw); }
+.sim-record-dialog h2 { margin:0 0 8px; }
+.sim-record-dialog p { color:var(--text-dim); }
+.sim-record-dialog fieldset { display:grid; gap:6px; max-height:45vh; overflow:auto; border:1px solid var(--line); }
+.sim-record-dialog button { margin-right:8px; }
+.sim-record-error { position:absolute; right:12px; top:55px; max-width:80vw; background:var(--panel); border:1px solid #d78770; z-index:90; padding:8px; }
+.sim-time-scale > div { display:flex; justify-content:space-between; font-size:10px; color:var(--text-faint); font-variant-numeric:tabular-nums; }
+.sim-time-scale { padding:2px 0; }
+
+@media (max-width: 760px) {
+  .simulator { --sim-panel-width: min(220px, 35vw); --sim-timeline-height: clamp(230px, 38vh, 340px); }
+  .simulator .simulator-topbar { overflow-x:auto; gap:4px; padding:0 6px; white-space:nowrap; }
+  .sim-transport { gap:4px; padding:4px 6px; }
+  .sim-track-row { grid-template-columns: minmax(130px, 40%) 1fr; }
+  .sim-prop { grid-template-columns:minmax(42px,1fr) minmax(40px,1fr) 22px; font-size:10px; }
+}

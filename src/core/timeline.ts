@@ -42,6 +42,7 @@ export interface CompiledBeat {
 export type CameraPose = CamPose;
 
 export interface CardView extends CardVars {
+  rz?: number;
   cardId: string;
   card: Card;
   /** 是否为当前讲解的卡 */

@@ -4,10 +4,12 @@
  * 舞台模拟器专用卡牌特效规范：粒子只从卡牌轮廓外发射，绝不采样、覆盖或隐藏卡面。
  * 粒子坐标以卡牌局部原点为基准，因此会自然跟随卡牌的位置、旋转与缩放。
  */
-import { useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useContext, useEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { CardFxId } from '../fx/catalog';
+import { CardEffectTime, FrameBusContext } from './bus';
+import { BURN_AWAY_ID, DEVOUR_ID, isFlameFx, type ExitFxId, type FlameFxId, type CardFxId } from '../fx/catalog';
+import { AuraFlames } from './AuraFlames';
 import { CARD_WORLD_H, CARD_WORLD_W, CARD_THICKNESS } from '../core/cardMetrics';
 
 const COUNT = 180;
@@ -15,17 +17,15 @@ const HALF_W = CARD_WORLD_W / 2;
 const HALF_H = CARD_WORLD_H / 2;
 
 type FxLook = { colors: [string, string]; spread: number; speed: number; size: [number, number] };
-const LOOKS: Record<CardFxId, FxLook> = {
+type AuraFxId = Exclude<CardFxId, typeof BURN_AWAY_ID | typeof DEVOUR_ID | ExitFxId>;
+type ParticleFxId = Exclude<AuraFxId, FlameFxId>;
+const LOOKS: Record<ParticleFxId, FxLook> = {
   'focus-detail': { colors: ['#ffe4a0', '#fff7d9'], spread: 0.22, speed: 0.42, size: [2.2, 4.4] },
-  'particle-dissolve': { colors: ['#f5d38b', '#fff0c2'], spread: 0.44, speed: 0.9, size: [2.2, 5.2] },
   'sand-sweep': { colors: ['#c89c5c', '#f0d59a'], spread: 0.5, speed: 0.72, size: [2.8, 5.8] },
-  'burn-away': { colors: ['#dc4d20', '#ffca64'], spread: 0.42, speed: 0.82, size: [2.4, 6.2] },
   'ice-shatter': { colors: ['#61c8f4', '#e0fbff'], spread: 0.48, speed: 0.88, size: [2.4, 5.8] },
   'blood-splash': { colors: ['#8f1020', '#ed4d50'], spread: 0.4, speed: 0.86, size: [2.6, 6] },
   'blood-flow': { colors: ['#750b18', '#c3313a'], spread: 0.33, speed: 0.52, size: [2.4, 5.2] },
   'arrow-pierce': { colors: ['#8b929a', '#f4cf82'], spread: 0.46, speed: 1.15, size: [2, 4.8] },
-  'blue-aura': { colors: ['#168cfa', '#b5f4ff'], spread: 0.4, speed: 0.66, size: [2.4, 5.8] },
-  'rage-burst': { colors: ['#c52516', '#ffc14d'], spread: 0.5, speed: 1.05, size: [2.8, 6.4] },
 };
 
 interface ParticleSeed {
@@ -48,8 +48,19 @@ function random(seed: number) {
   };
 }
 
-export function CardFxAura({ effect, paused = false }: { effect: CardFxId; paused?: boolean }) {
+export function CardFxAura({ effect, paused = false, opacity = 1 }: { effect: AuraFxId; paused?: boolean; opacity?: number }) {
+  if (isFlameFx(effect)) {
+    return <AuraFlames paused={paused} opacity={opacity} effect={effect} />;
+  }
+  return <ParticleAura effect={effect} paused={paused} opacity={opacity} />;
+}
+
+function ParticleAura({ effect, paused, opacity }: { effect: ParticleFxId; paused: boolean; opacity: number }) {
+  const frameBus = useContext(FrameBusContext);
+  const time = useContext(CardEffectTime);
   const elapsed = useRef(0);
+  const height = useThree((state) => state.size.height);
+  const dpr = useThree((state) => state.viewport.dpr);
   const look = LOOKS[effect];
   const seeds = useMemo<ParticleSeed[]>(() => {
     const rand = random(effect.split('').reduce((n, ch) => n + ch.charCodeAt(0), 0x65a3));
@@ -86,11 +97,13 @@ export function CardFxAura({ effect, paused = false }: { effect: CardFxId; pause
   }, [seeds]);
 
   const material = useMemo(() => new THREE.ShaderMaterial({
+    uniforms: { pointScale: { value: 1 } },
     transparent: true,
     depthTest: false,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     vertexShader: `
+      uniform float pointScale;
       attribute float aAlpha;
       attribute float aSize;
       attribute vec3 aColor;
@@ -102,7 +115,7 @@ export function CardFxAura({ effect, paused = false }: { effect: CardFxId; pause
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         float objectScale = length(modelViewMatrix[0].xyz);
-        gl_PointSize = aSize * max(0.1, objectScale);
+        gl_PointSize = aSize * objectScale * pointScale * projectionMatrix[1][1] / max(0.001, -mv.z);
       }
     `,
     fragmentShader: `
@@ -116,10 +129,16 @@ export function CardFxAura({ effect, paused = false }: { effect: CardFxId; pause
     `,
   }), []);
 
-  useEffect(() => () => { geometry.dispose(); material.dispose(); }, [geometry, material]);
+  useEffect(() => {
+    // 粒径以 256 单位高的卡面为基准，转换为透视投影后的实际像素。
+    material.uniforms.pointScale.value = (CARD_WORLD_H / 256) * height * dpr / 2;
+  }, [material, height, dpr]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(() => () => material.dispose(), [material]);
 
   useFrame((_, dt) => {
-    if (!paused) elapsed.current += dt;
+    if (time !== undefined) elapsed.current = time;
+    else if (!paused) elapsed.current += frameBus.delta ?? dt;
     const positions = geometry.getAttribute('position') as THREE.BufferAttribute;
     const alphas = geometry.getAttribute('aAlpha') as THREE.BufferAttribute;
     const t = elapsed.current;
@@ -137,11 +156,11 @@ export function CardFxAura({ effect, paused = false }: { effect: CardFxId; pause
       else if (particle.side === 1) { x = (along - 0.5) * CARD_WORLD_W * 1.04; y = -HALF_H - outward; }
       else if (particle.side === 2) { x = -HALF_W - outward; y = (along - 0.5) * CARD_WORLD_H * 1.04; }
       else { x = HALF_W + outward; y = (along - 0.5) * CARD_WORLD_H * 1.04; }
-      const rise = effect === 'burn-away' || effect === 'rage-burst' || effect === 'blue-aura' || effect === 'blood-flow'
+      const rise = effect === 'blood-flow'
         ? cycle * particle.spread * 0.32 : 0;
       y += rise;
       positions.setXYZ(i, x, y, particle.depthSide * (zBase + cycle * 0.035));
-      alphas.setX(i, fade);
+      alphas.setX(i, fade * opacity);
     });
     positions.needsUpdate = true;
     alphas.needsUpdate = true;

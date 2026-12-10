@@ -6,11 +6,11 @@
  * 特效参数（粒子数、颜色、发射区域）统一从 EffectsProps 读取，便于组合与复用。
  * 全部使用 CPU 侧 BufferGeometry 更新（粒子量在 2k 以内），无外部资源依赖。
  */
-import { useEffect, useMemo, useRef } from 'react';
+import { useContext, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { EffectId } from '../core/schema';
-import { frameBus } from './bus';
+import { FrameBusContext } from './bus';
 
 export interface EffectInstance {
   key: string;
@@ -23,9 +23,25 @@ export interface EffectInstance {
 
 interface Props {
   instances: EffectInstance[];
+  positions?: ReadonlyMap<string, [number, number, number]>;
 }
 
 /* ------------------------------- 工具函数 ------------------------------- */
+
+function useEffectFrame(update: (time: number, delta: number) => void) {
+  const bus = useContext(FrameBusContext);
+  const elapsed = useRef(0);
+  useFrame((state, dt) => {
+    if (bus.timelineDriven) {
+      update(bus.time, bus.delta ?? 0);
+    } else if (bus.delta === undefined) {
+      update(state.clock.elapsedTime, dt);
+    } else {
+      elapsed.current += bus.delta;
+      update(elapsed.current, bus.delta);
+    }
+  });
+}
 
 function seededRand(seed: number) {
   let s = seed >>> 0;
@@ -79,20 +95,13 @@ function Rain({ strength, storm }: { strength: number; storm: boolean }) {
     geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(data.pos), 3));
   }, [geom, data]);
 
-  useFrame((_, dt) => {
+  useEffectFrame((t) => {
     if (!ref.current) return;
     const arr = (ref.current.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
-    const step = Math.min(0.05, dt);
     const wind = storm ? 5.5 : 1.4;
     for (let i = 0; i < count; i++) {
-      arr[i * 3 + 1] -= data.speed[i] * step;
-      arr[i * 3] += wind * step;
-      if (arr[i * 3 + 1] < 0) {
-        arr[i * 3 + 1] = 16 + Math.random() * 4;
-        arr[i * 3] = (Math.random() - 0.5) * 30;
-        arr[i * 3 + 2] = (Math.random() - 0.5) * 30;
-      }
-      if (arr[i * 3] > 15) arr[i * 3] -= 30;
+      arr[i * 3 + 1] = THREE.MathUtils.euclideanModulo(data.pos[i * 3 + 1] - data.speed[i] * t, 18);
+      arr[i * 3] = THREE.MathUtils.euclideanModulo(data.pos[i * 3] + 15 + wind * t, 30) - 15;
     }
     (ref.current.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     (mat as THREE.PointsMaterial).opacity = 0.55 * strength;
@@ -126,18 +135,12 @@ function Snow({ strength }: { strength: number }) {
     geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seeds.pos), 3));
   }, [geom, seeds]);
 
-  useFrame((state, dt) => {
+  useEffectFrame((t, dt) => {
     if (!ref.current) return;
     const arr = (ref.current.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
-    const t = state.clock.elapsedTime;
     for (let i = 0; i < count; i++) {
-      arr[i * 3 + 1] -= seeds.sp[i] * dt;
-      arr[i * 3] += Math.sin(t * 0.6 + i) * dt * 0.35;
-      if (arr[i * 3 + 1] < 0) {
-        arr[i * 3 + 1] = 14;
-        arr[i * 3] = (Math.random() - 0.5) * 28;
-        arr[i * 3 + 2] = (Math.random() - 0.5) * 28;
-      }
+      arr[i * 3 + 1] = THREE.MathUtils.euclideanModulo(seeds.pos[i * 3 + 1] - seeds.sp[i] * t, 14);
+      arr[i * 3] = seeds.pos[i * 3] + (Math.cos(i) - Math.cos(t * 0.6 + i)) * 0.35 / 0.6;
     }
     (ref.current.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     (mat as THREE.PointsMaterial).opacity = 0.85 * strength;
@@ -185,8 +188,7 @@ function GroundFog({ strength }: { strength: number }) {
   const tex = useMemo(() => fogTexture(), []);
   useEffect(() => () => tex.dispose(), [tex]);
 
-  useFrame((state) => {
-    const t = state.clock.elapsedTime;
+  useEffectFrame((t) => {
     refs.current.forEach((m, i) => {
       if (!m) return;
       const l = layers[i];
@@ -260,8 +262,7 @@ function Fire({ strength, position, intensity }: { strength: number; position: [
   useEffect(() => () => tex.dispose(), [tex]);
   const refs = useRef<(THREE.Sprite | null)[]>([]);
 
-  useFrame((state) => {
-    const t = state.clock.elapsedTime;
+  useEffectFrame((t) => {
     refs.current.forEach((s, i) => {
       if (!s) return;
       const f = flames[i];
@@ -341,16 +342,13 @@ function Floating({ count, color, size, rise, spread, speed, strength, additive 
     geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seeds.pos), 3));
   }, [geom, seeds]);
 
-  useFrame((state, dt) => {
+  useEffectFrame((t, dt) => {
     if (!ref.current) return;
     const arr = (ref.current.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
-    const t = state.clock.elapsedTime;
     for (let i = 0; i < count; i++) {
-      arr[i * 3 + 1] += seeds.sp[i] * dt * rise;
-      arr[i * 3] += Math.sin(t * 0.9 + seeds.ph[i]) * dt * 0.25;
-      arr[i * 3 + 2] += Math.cos(t * 0.7 + seeds.ph[i]) * dt * 0.25;
-      if (arr[i * 3 + 1] > 7.5) arr[i * 3 + 1] = -0.2;
-      if (arr[i * 3 + 1] < -0.5) arr[i * 3 + 1] = 7.5;
+      arr[i * 3 + 1] = THREE.MathUtils.euclideanModulo(seeds.pos[i * 3 + 1] + seeds.sp[i] * t * rise + 0.5, 8) - 0.5;
+      arr[i * 3] = seeds.pos[i * 3] + Math.sin(t * 0.9 + seeds.ph[i]) * 0.28;
+      arr[i * 3 + 2] = seeds.pos[i * 3 + 2] + Math.cos(t * 0.7 + seeds.ph[i]) * 0.36;
     }
     (ref.current.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     (mat as THREE.PointsMaterial).opacity = 0.9 * strength;
@@ -381,9 +379,8 @@ function Leaves({ strength }: { strength: number }) {
   }), []);
   useEffect(() => () => { geo.dispose(); mat.dispose(); }, [geo, mat]);
 
-  useFrame((state) => {
+  useEffectFrame((t) => {
     if (!ref.current) return;
-    const t = state.clock.elapsedTime;
     seeds.forEach((s, i) => {
       const y = ((s.y - t * s.sp * 0.6) % 10 + 10) % 10;
       dummy.position.set(
@@ -424,13 +421,12 @@ function Dust({ strength, heavy }: { strength: number; heavy: boolean }) {
   useEffect(() => {
     geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seeds), 3));
   }, [geom, seeds]);
-  useFrame((_, dt) => {
+  useEffectFrame((t) => {
     if (!ref.current) return;
     const arr = (ref.current.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
-    const v = (heavy ? 13 : 5) * Math.min(dt, 0.05);
+    const v = (heavy ? 13 : 5) * t;
     for (let i = 0; i < count; i++) {
-      arr[i * 3] += v;
-      if (arr[i * 3] > 15) arr[i * 3] -= 30;
+      arr[i * 3] = THREE.MathUtils.euclideanModulo(seeds[i * 3] + 15 + v, 30) - 15;
     }
     (ref.current.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     (mat as THREE.PointsMaterial).opacity = 0.4 * strength;
@@ -455,8 +451,7 @@ function Smoke({ strength, position }: { strength: number; position: [number, nu
       size: 1.2 + rand() * 1.6,
     }));
   }, []);
-  useFrame((state) => {
-    const t = state.clock.elapsedTime;
+  useEffectFrame((t) => {
     refs.current.forEach((s, i) => {
       if (!s) return;
       const it = items[i];
@@ -496,18 +491,11 @@ function fogTextureSmall() {
 
 function Lightning({ strength }: { strength: number }) {
   const light = useRef<THREE.DirectionalLight>(null);
-  const flash = useRef(0);
-  const next = useRef(2);
-  useFrame((state, dt) => {
+  useEffectFrame((t) => {
     if (!light.current) return;
-    next.current -= dt;
-    if (next.current <= 0) {
-      flash.current = 1;
-      next.current = 2.4 + Math.random() * 4;
-    }
-    flash.current = Math.max(0, flash.current - dt * 3.2);
-    const f = flash.current > 0.55 ? (Math.random() > 0.35 ? flash.current : flash.current * 0.3) : flash.current;
-    light.current.intensity = f * 9 * strength;
+    const age = THREE.MathUtils.euclideanModulo(t - 2, 4.73);
+    const flash = Math.max(0, 1 - age * 3.2);
+    light.current.intensity = flash * (Math.sin(age * 95) > 0 ? 1 : 0.45) * 9 * strength;
   });
   return <directionalLight ref={light} position={[-6, 12, -4]} color="#cfe0ff" intensity={0} />;
 }
@@ -528,8 +516,7 @@ function Banners({ strength }: { strength: number }) {
   const canes = useRef<THREE.Group>(null);
   const clothRefs = useRef<(THREE.Mesh | null)[]>([]);
 
-  useFrame((state) => {
-    const t = state.clock.elapsedTime;
+  useEffectFrame((t) => {
     clothRefs.current.forEach((m, i) => {
       if (!m) return;
       m.rotation.z = Math.sin(t * 2.2 + items[i].phase) * 0.13 - 0.06;
@@ -565,7 +552,8 @@ function Banners({ strength }: { strength: number }) {
 
 /* ------------------------------ 编排器 ------------------------------ */
 
-export function EffectLayer({ instances }: Props) {
+export function EffectLayer({ instances, positions }: Props) {
+  const frameBus = useContext(FrameBusContext);
   const cardPositions = useMemo(() => new Map<string, [number, number, number]>(), []);
   useFrame(() => {
     const st = frameBus.state;
@@ -594,9 +582,10 @@ export function EffectLayer({ instances }: Props) {
 
   const posFor = (target?: string): [number, number, number] => {
     if (target) {
-      const p = cardPositions.get(target);
+      const p = positions?.get(target) ?? cardPositions.get(target);
       if (p) return [p[0], Math.max(p[1], 0.05), p[2]];
     }
+    if (positions) return [0, 0.05, 0];
     const st = frameBus.state;
     if (st && st.cards.length) {
       // 取靠后的一张卡作为默认燃烧点

@@ -3,7 +3,7 @@
  *
  * 新增特效只需要两步：
  *   1) 场景粒子特效：在 core/schema.ts 的 EFFECTS / EFFECT_META 注册，目录会自动收录；
- *   2) 卡牌自身特效：在 CARD_FX 里加一项，并在 EffectPreview 里补一个预览分支。
+ *   2) 卡牌自身特效：在 CARD_FX 里加一项，并在 CardFxAura 中配置粒子外观。
  */
 import { EFFECTS, EFFECT_META, type EffectId } from '../core/schema';
 
@@ -11,13 +11,38 @@ export const FOCUS_DETAIL_ID = 'focus-detail' as const;
 export const PARTICLE_DISSOLVE_ID = 'particle-dissolve' as const;
 export const SAND_SWEEP_ID = 'sand-sweep' as const;
 export const BURN_AWAY_ID = 'burn-away' as const;
+export const DEVOUR_ID = 'devour' as const;
 export const ICE_SHATTER_ID = 'ice-shatter' as const;
 export const BLOOD_SPLASH_ID = 'blood-splash' as const;
 export const BLOOD_FLOW_ID = 'blood-flow' as const;
 export const ARROW_PIERCE_ID = 'arrow-pierce' as const;
 export const BLUE_AURA_ID = 'blue-aura' as const;
 export const RAGE_BURST_ID = 'rage-burst' as const;
-export type CardFxId = typeof FOCUS_DETAIL_ID | typeof PARTICLE_DISSOLVE_ID | typeof SAND_SWEEP_ID | typeof BURN_AWAY_ID | typeof ICE_SHATTER_ID | typeof BLOOD_SPLASH_ID | typeof BLOOD_FLOW_ID | typeof ARROW_PIERCE_ID | typeof BLUE_AURA_ID | typeof RAGE_BURST_ID;
+const FLAME_PRESETS = [
+  { id: BLUE_AURA_ID, label: '蓝焰斗气', hint: '蓝白焰芯贴着牌边燃起，两侧火舌向上翻卷，细小火星从焰尖飘散' },
+  { id: RAGE_BURST_ID, label: '怒气爆发', hint: '火红色烈焰沿牌边向上翻卷，细小火星从焰尖飘散' },
+  { id: 'black-blue-flame', label: '黑蓝色火焰', hint: '墨黑外焰包住深蓝火舌，钴蓝色焰芯沿牌边闪动' },
+  { id: 'green-cyan-flame', label: '绿青色火焰', hint: '翠绿火舌卷向青色焰芯，亮青色火星向上飘散' },
+  { id: 'purple-red-flame', label: '紫红色火焰', hint: '深紫外焰衬出绯红焰芯，玫红火星从焰尖升起' },
+  { id: 'white-gray-flame', label: '白灰色火焰', hint: '银灰火舌围绕亮白焰芯，细小白色火星沿牌边升起' },
+] as const;
+export type FlameFxId = typeof FLAME_PRESETS[number]['id'];
+const EXIT_PRESETS = [
+  { id: PARTICLE_DISSOLVE_ID, label: '粒子消散', hint: '细小空隙从牌面散点蔓延，画像和印章化作原色微粒，回旋上浮后渐隐' },
+  { id: 'ink-fade', label: '墨散', hint: '水滴落入画像，墨迹沿纸纹洇开，姓名印章最后淡去' },
+  { id: 'lamp-out', label: '灯尽', hint: '一盏暖光从牌缘收向肖像，临熄时轻颤，留下一缕烟' },
+  { id: 'ebbing-tide', label: '潮退', hint: '水线从牌顶退到底边，残留的倒影碎成一道涟漪' },
+  { id: 'falling-star', label: '星陨', hint: '画像暗成星图，群星依次隐去，最后一颗拖着光痕斜坠' },
+  { id: 'snapped-strings', label: '断弦', hint: '细弦逐根崩开，画像随之错位，两半残影分离消失' },
+] as const;
+export type ExitFxId = typeof EXIT_PRESETS[number]['id'];
+export type CardFxId = typeof FOCUS_DETAIL_ID | typeof PARTICLE_DISSOLVE_ID | typeof SAND_SWEEP_ID | typeof BURN_AWAY_ID | typeof DEVOUR_ID | typeof ICE_SHATTER_ID | typeof BLOOD_SPLASH_ID | typeof BLOOD_FLOW_ID | typeof ARROW_PIERCE_ID | FlameFxId | ExitFxId;
+export function isExitFx(id: CardFxId): id is ExitFxId {
+  return EXIT_PRESETS.some((preset) => preset.id === id);
+}
+export function isFlameFx(id: CardFxId): id is FlameFxId {
+  return FLAME_PRESETS.some((preset) => preset.id === id);
+}
 export type FxId = EffectId | CardFxId;
 export type FxGroup = 'card' | 'weather' | 'battle' | 'ambient';
 
@@ -27,11 +52,13 @@ export interface FxMeta {
   group: FxGroup;
   hint: string;
   detail: string;
+  symbolism: string;
+  scene: string;
   usage: string;
 }
 
 export const FX_GROUP_META: Record<FxGroup, { label: string; hint: string }> = {
-  card: { label: '卡牌特效', hint: '作用在卡面与查看交互上，可独立嵌入任意页面' },
+  card: { label: '卡牌特效', hint: '作用于单张卡牌的状态与退场动画' },
   weather: { label: '天气', hint: '改变舞台氛围，也可作为单幕的瞬时特效' },
   battle: { label: '战场', hint: '火焰、烟柱、战旗等，可指定卡牌为发射点' },
   ambient: { label: '环境', hint: '贴地或漂浮的环境粒子，用于铺陈气氛' },
@@ -60,88 +87,102 @@ const SCENE_DETAILS: Record<EffectId, string> = {
 };
 
 /** 卡牌自身的特效（与场景粒子分开，便于将来独立扩展） */
-export const CARD_FX: FxMeta[] = [
+const CARD_PRESETS: { id: CardFxId; label: string; group: 'card'; hint: string }[] = [
   {
     id: FOCUS_DETAIL_ID,
     label: '放大查看介绍',
     group: 'card',
-    hint: '卡牌推近、翻面查看，右侧同步展开称号与详细简介',
-    detail: '从内置样例「赤壁之战」的放大讲解交互中拆出的独立特效：卡牌以高分辨率卡面重新绘制，支持拖动旋转、滚轮缩放、翻面与复位；介绍区直接读取卡牌的 summary / details / stats，复用同一份数据，不再依赖 3D 场景与播放器。',
-    usage: '<FocusDetailEffect card={card} />',
-  },
-  {
-    id: PARTICLE_DISSOLVE_ID,
-    label: '粒子消散',
-    group: 'card',
-    hint: '卡面逐点蚀空，化为原色粒子上浮后消失',
-    detail: '从卡面画布直接采样颜色：蚀空点随时间扩大，被吞掉的像素变成带原色的粒子向上飘散，末段整张卡淡出并循环播放。可单独设置时长与粒子密度，适合卡片退场、转场或回忆消散。',
-    usage: '<ParticleDissolveEffect card={card} duration={3} />',
+    hint: '浅金色微光沿牌边缓缓散开',
   },
   {
     id: SAND_SWEEP_ID,
     label: '沙化',
     group: 'card',
-    hint: '卡面自左向右松成沙粒，被风吹出画面右侧',
-    detail: '风自左侧剥起：侵蚀前缘按噪声阈值自左向右扫过卡面，被扫到的像素连同周边小块一起剥落；每处像素同时变成一粒带原色的沙，速度被阵风调制后一路向右、只加速不回头，越过画缘即出画。最后一块散尽后整张卡消失，风继续从卡位卷起残沙穿场，直到循环重开。可单独设置时长与沙粒密度，适合卡牌退场、时间侵蚀或记忆崩解。',
-    usage: '<SandSweepEffect card={card} duration={4} />',
+    hint: '沙色细粒沿轮廓向四周飘散',
   },
   {
     id: BURN_AWAY_ID,
     label: '烧尽',
     group: 'card',
-    hint: '中央蚀空后燃起火焰，焦黑边缘向外扩散，灰烬升空',
-    detail: '卡牌中央先出现不规则蚀孔，随后火焰沿孔洞边缘向上翻动，燃烧前缘缓慢向四周推进。残留卡面边缘逐渐发黑焦化，脱落的灰烬与少量余烬随热流旋转升空，直到边角烧尽，余灰消散后循环播放。支持设置时长与灰烬密度。',
-    usage: '<BurnAwayEffect card={card} duration={8} />',
+    hint: '卡面从中央燃穿，焦黑边缘随火线向四角推进，余烬与纸灰翻卷升起',
+  },
+  {
+    id: DEVOUR_ID,
+    label: '噬尽',
+    group: 'card',
+    hint: '三处蚀孔同时蔓延，触及的卡面化成纸灰，向右上方翻飞消散',
   },
   {
     id: ICE_SHATTER_ID,
     label: '结冰破碎',
     group: 'card',
-    hint: '雪花落到中央，冰霜蔓延全卡，冰块带着卡面翻转碎裂',
-    detail: '一片六角雪花飘落至卡牌中央，冰霜与晶纹从接触点向四周扩展，完全冻结后裂纹显现。卡面按不规则多边形分割，每块保留对应的原始卡面纹理，带冰层厚度与冷色反光，在统一透视相机下前后飞散、翻转下坠，最后消失并循环播放。',
-    usage: '<IceShatterEffect card={card} duration={4} />',
+    hint: '冰蓝与白色晶点从四边向外扩散',
   },
   {
     id: BLOOD_SPLASH_ID,
     label: '溅血',
     group: 'card',
-    hint: '血沿抛物线高速甩溅，形成上大下小的水滴状血迹',
-    detail: '五滴血带弯曲短拖影沿抛物线高速洒向卡面，落点从左上向右下弯曲错开，体积逐滴递减。卡牌受击轻微倾斜并回弹，水滴状血迹上部饱满、下端收尖，随后沿弯曲流痕向下延伸。血迹与卡面整体透视变形，默认四秒循环，支持暂停与重播。',
-    usage: '<BloodSplashEffect card={card} duration={4} />',
+    hint: '深红与亮红色微粒从牌边快速溅开',
   },
   {
     id: BLOOD_FLOW_ID,
     label: '流血',
     group: 'card',
-    hint: '血液从牌顶渗出，沿不规则流痕浸染大部分牌面',
-    detail: '多股血液从卡牌顶部同时渗出，粗细不一地向下分叉流动，形成半透明的红色浸染层。浸染覆盖约七成牌面，保留局部原始画面与边角细节，末端凝成缓慢下坠的血滴，默认五秒循环。',
-    usage: '<BloodFlowEffect card={card} duration={5} />',
+    hint: '暗红色粒子沿轮廓缓慢飘移',
   },
   {
     id: ARROW_PIERCE_ID,
     label: '中箭',
     group: 'card',
-    hint: '立体箭矢从后方飞入，射穿卡牌后停留并回弹',
-    detail: 'Three.js 立体箭矢从卡牌后方高速飞入，箭杆、金属箭头与红色羽尾通过真实深度遮挡依次穿过卡面。命中瞬间卡牌轻微震动，穿刺点留下短暂的焦红环光，箭矢停在镜头前并循环播放。',
-    usage: '<ArrowPierceEffect card={card} duration={3.8} />',
+    hint: '银灰与浅金色粒子从牌边快速迸出',
   },
-  {
-    id: BLUE_AURA_ID,
-    label: '蓝焰斗气',
-    group: 'card',
-    hint: '蓝色火焰环绕卡牌，能量流光与微粒向上翻涌',
-    detail: '卡牌四周燃起蓝色斗气，火舌持续向上翻卷，蓝白色边缘光与上升的能量微粒随火焰闪动。卡面保持可辨识，可暂停和重播。',
-    usage: '<BlueAuraEffect card={card} />',
-  },
-  {
-    id: RAGE_BURST_ID,
-    label: '怒气爆发',
-    group: 'card',
-    hint: '火红斗气环绕卡牌，火焰与赤色能量向上翻涌',
-    detail: '火红色斗气环绕卡牌，火舌持续向上翻卷，赤金边缘光与上升的能量微粒随火焰闪动。卡面保持可辨识，可暂停和重播。',
-    usage: '<BlueAuraEffect card={card} color="rage" />',
-  },
+  ...FLAME_PRESETS.map((preset) => ({ ...preset, group: 'card' as const })),
+  ...EXIT_PRESETS.map((preset) => ({ ...preset, group: 'card' as const })),
 ];
+
+/** 供编排时选用。每个注册项都须给出象征含义与具体镜头。 */
+const narrative: Record<FxId, [symbolism: string, scene: string]> = {
+  'ink-fade': ['被遗忘，记忆中只余一个名字。', '故人回忆收尾，或无名将士从史册中淡去。'],
+  'lamp-out': ['生命走到尽头。', '老将临终、病榻诀别，或讲述人物生平的最后一幕。'],
+  'ebbing-tide': ['大势已去，昔日声势退成余波。', '王朝落幕、军队撤离，或一个阵营退出历史舞台。'],
+  'falling-star': ['将星陨落，个人传奇谢幕。', '主将战死、英雄绝唱，或群像中送别一员。'],
+  'snapped-strings': ['维系两人的关系逐步断绝。', '同盟破裂、君臣决裂，或知己永别。'],
+  'focus-detail': ['聚光于此人，提示身份或线索。', '主角初登场，或讲解关键人物前停顿一拍。'],
+  'particle-dissolve': ['形迹渐散，记忆松动。', '梦境将醒、幻影显形，或从回忆切回现实。'],
+  'sand-sweep': ['岁月侵蚀，繁华归于尘土。', '古城遗址、失落文明，或跨越数代的时间转场。'],
+  'burn-away': ['有形之物被彻底毁去。', '焚毁密信、销毁盟约，或城破后的最后记录。'],
+  devour: ['侵蚀从内部发生，最终吞没整体。', '阵营内部分崩、诅咒蔓延，或人物记忆被抹去。'],
+  'ice-shatter': ['僵局破裂，长久维持的平衡失守。', '封印破开、冰封解除，或冷战后的首次交锋。'],
+  'blood-splash': ['骤然受创的一瞬。', '突袭命中、近身交锋，或牺牲发生的重音。'],
+  'blood-flow': ['伤势延续，力量逐渐流失。', '负伤坚持、围困消耗，或撤退途中交代伤情。'],
+  'arrow-pierce': ['来自远处的打击，命运突然转向。', '伏击揭晓、城头中箭，或战报传来噩耗。'],
+  'blue-aura': ['克制而集中的意志。', '临阵蓄力、统帅定计，或守军稳住阵脚。'],
+  'rage-burst': ['压抑许久的怒意爆发。', '复仇反击、背水一战，或人物情绪失控。'],
+  'black-blue-flame': ['隐忍、阴影与潜伏的危险。', '夜袭前夕、刺客现身，或暗线人物揭晓。'],
+  'green-cyan-flame': ['生机复苏，力量重聚。', '伤后归队、援军抵达，或复苏仪式。'],
+  'purple-red-flame': ['野心与执念交织。', '争位、禁术发动，或角色跨过道德边界。'],
+  'white-gray-flame': ['祭奠、肃穆与放下。', '灵前宣誓、送别战友，或旧怨消解。'],
+  rain: ['悲意绵延，局势尚无定论。', '雨夜送行、城外等待，或败军归营。'],
+  storm: ['危机逼近，秩序动摇。', '渡江遇险、大军压境，或政变前夜。'],
+  fog: ['真相未明，前路难辨。', '迷阵、斥候探路，或刻意隐去敌我位置。'],
+  snow: ['沉寂、寒意与漫长等待。', '冬季行军、孤城守岁，或多年后重访旧地。'],
+  fire: ['战事蔓延，眼下的威胁迫近。', '营寨失火、火攻开始，或城门失守。'],
+  embers: ['冲突已过，余痛未消。', '战后清点、废墟独白，或大火熄灭后的夜景。'],
+  smoke: ['灾变留下痕迹，也遮蔽视线。', '烽烟示警、远望战场，或混战中掩护撤离。'],
+  dust: ['大队人马逼近，局势躁动。', '骑兵入场、沙地追击，或荒道急行。'],
+  leaves: ['时节更替，人与故地渐远。', '秋日辞行、庭院独守，或几年后的重逢。'],
+  motes: ['片刻安宁，记忆被轻轻唤起。', '档案揭幕、旧物特写，或人物沉思。'],
+  lightning: ['突变与顿悟。', '身份揭晓、伏兵出现，或重大决定落下的一拍。'],
+  banners: ['归属、军威与共同意志。', '点兵、两军列阵，或新主帅接掌军权。'],
+};
+
+export const CARD_FX: FxMeta[] = CARD_PRESETS.map((fx) => ({
+  ...fx,
+  detail: `${fx.hint}。`,
+  symbolism: narrative[fx.id][0],
+  scene: narrative[fx.id][1],
+  usage: `setCard(instanceId, { cardFx: '${fx.id}' })`,
+}));
 
 export const FX_CATALOG: FxMeta[] = [
   ...CARD_FX,
@@ -153,7 +194,9 @@ export const FX_CATALOG: FxMeta[] = [
       group: KIND_GROUP[meta.kind] ?? 'ambient',
       hint: meta.hint,
       detail: SCENE_DETAILS[id],
-      usage: `<EffectLayer instances={[{ key: 'preview', effect: '${id}', intensity: 1, strength: 1 }]} />`,
+      symbolism: narrative[id][0],
+      scene: narrative[id][1],
+      usage: `addEffect({ effect: '${id}', strength: 1, visible: true })`,
     };
   }),
 ];

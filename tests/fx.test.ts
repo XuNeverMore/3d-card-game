@@ -2,6 +2,63 @@ import { describe, expect, it } from 'vitest';
 import { EFFECTS } from '../src/core/schema';
 import { CARD_FX, FX_CATALOG, FOCUS_DETAIL_ID, PARTICLE_DISSOLVE_ID, SAND_SWEEP_ID, BURN_AWAY_ID, ICE_SHATTER_ID, BLOOD_SPLASH_ID, BLOOD_FLOW_ID, findFx, isCardFx, isSceneFx } from '../src/fx/catalog';
 import { makeIceFragments } from '../src/fx/iceFragments';
+import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
+import { createBurnGeometry } from '../src/three/burnGeometry';
+import { burnRadius } from '../src/fx/burnPattern';
+import { createDevourGeometry } from '../src/three/devourGeometry';
+import { CARD_WORLD_W, CARD_WORLD_H } from '../src/core/cardMetrics';
+
+it('噬尽的三个孔同时贯穿卡面，脱落的卡片区域同步释放为灰烬', () => {
+  const { paper, ash, update, cycle } = createDevourGeometry();
+  const material = new MeshBasicMaterial();
+  const mesh = new Mesh(paper, Array(6).fill(material));
+  const hit = (x: number, y: number, side: number) => new Raycaster(
+    new Vector3(x * CARD_WORLD_W, y * CARD_WORLD_H, side), new Vector3(0, 0, -side)
+  ).intersectObject(mesh).length > 0;
+  const intact = paper.groups[0].count;
+  expect(ash.drawRange.count).toBe(0);
+  for (const side of [1, -1]) {
+    update(0);
+    expect(hit(-0.23, 0.24, side)).toBe(true);
+    update(0.3);
+    expect(hit(-0.23, 0.24, side)).toBe(false);
+    expect(hit(0.25, 0.03, side)).toBe(false);
+    expect(hit(-0.12, -0.26, side)).toBe(false);
+    expect(hit(0, 0, side)).toBe(true);
+    expect(ash.drawRange.count).toBe(intact - paper.groups[0].count);
+    expect(paper.groups[1].count).toBe(paper.groups[0].count);
+  }
+  update(cycle - 0.01);
+  expect(paper.groups.every((group) => group.count === 0)).toBe(true);
+  expect(ash.drawRange.count).toBe(0);
+  update(0);
+  expect(paper.groups[0].count).toBe(intact);
+  paper.dispose();
+  ash.dispose();
+  material.dispose();
+});
+
+it('烧穿区域从两面都能穿透，剩余四角仍可拾取，重播恢复整张卡', () => {
+  const paper = createBurnGeometry();
+  const material = new MeshBasicMaterial();
+  const mesh = new Mesh(paper.geometry, Array(6).fill(material));
+  const hit = (x: number, y: number, side: number) => new Raycaster(
+    new Vector3(x, y, side * 2), new Vector3(0, 0, -side)
+  ).intersectObject(mesh).length > 0;
+  for (const side of [1, -1]) {
+    paper.update(0);
+    expect(hit(0.03, 0.04, side)).toBe(true);
+    paper.update(burnRadius(0.45));
+    expect(hit(0.03, 0.04, side)).toBe(false);
+    expect(hit(0.70, 1.08, side)).toBe(true);
+    paper.update(burnRadius(0.85));
+    expect(hit(0.70, 1.08, side)).toBe(false);
+    paper.update(0);
+    expect(hit(0.03, 0.04, side)).toBe(true);
+  }
+  paper.geometry.dispose();
+  material.dispose();
+});
 
 describe('特效目录', () => {
   it('收录全部场景特效与放大讲解特效，且没有重复 id', () => {
@@ -15,6 +72,8 @@ describe('特效目录', () => {
     for (const fx of FX_CATALOG) {
       expect(fx.label.length).toBeGreaterThan(0);
       expect(fx.detail.length).toBeGreaterThan(0);
+      expect(fx.symbolism.trim().length).toBeGreaterThan(0);
+      expect(fx.scene.trim().length).toBeGreaterThan(0);
       expect(fx.usage.length).toBeGreaterThan(0);
       expect(findFx(fx.id)).toBe(fx);
     }

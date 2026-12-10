@@ -1,3 +1,4 @@
+import { createContext } from 'react';
 import type { FrameState } from '../core/timeline';
 import type { Card } from '../core/schema';
 
@@ -8,7 +9,21 @@ import type { Card } from '../core/schema';
  * 而「讲解（把卡牌运镜拉到屏幕左半边 + 右侧展开简介）」这套交互，
  * 用户是可以直接用鼠标触发的 —— 所以额外放一个轻量的旁路信号。
  */
-export const frameBus: { state: FrameState | null; time: number } = { state: null, time: 0 };
+export interface FrameBus {
+  state: FrameState | null;
+  time: number;
+  /** 模拟器按播放速度计算的帧间隔，暂停时为零。 */
+  delta?: number;
+  timelineDriven?: boolean;
+  playbackSpeed?: number;
+}
+
+/** Local time since the active card effect key, in seconds. */
+export const CardEffectTime = createContext<number | undefined>(undefined);
+
+export const frameBus: FrameBus = { state: null, time: 0 };
+
+export const FrameBusContext = createContext(frameBus);
 
 export interface FocusRequest {
   card: Card;

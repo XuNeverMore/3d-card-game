@@ -11,8 +11,9 @@
  */
 
 import { useCallback, useState } from 'react';
+import { CardTransformFields } from './CardTransformFields';
 import { EFFECT_META, type Card } from '../core/schema';
-import { CARD_FX, isCardFx, type CardFxId } from '../fx/catalog';
+import { CARD_FX, isCardFx, isExitFx, type CardFxId } from '../fx/catalog';
 import type {
   SimulatorState, SimStageEnv, SimCamera, SimCard, SimText, SimEffect,
   TerrainId, WeatherId, TimeOfDay, PaletteId, EffectId,
@@ -49,6 +50,7 @@ const EFFECTS: { id: EffectId; label: string }[] = [
 
 const chip = (id: string, label: string, active: boolean, onClick: () => void) => (
   <button
+    key={id}
     className={`chip ${active ? 'on' : ''}`}
     onClick={onClick}
     title={label}
@@ -96,6 +98,7 @@ type SimulatorControlsProps = {
   setPlaying: (playing: boolean) => void;
   setSpeed: (speed: number) => void;
   reset: () => void;
+  onReplayCardEffect: (id: string) => void;
 };
 
 export function SimulatorControls({
@@ -112,6 +115,32 @@ export function SimulatorControls({
     setPlaying, setSpeed, reset,
   } = rest;
 
+  const [uploadStatus, setUploadStatus] = useState('');
+  const [uploading, setUploading] = useState(false);
+  async function importImage(file: File | undefined, background: boolean) {
+    if (!file) return;
+    setUploading(true);
+    setUploadStatus('');
+    try {
+      const response = await fetch('/api/card-media', {
+        method: 'POST', headers: { 'Content-Type': file.type }, body: file,
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || '图片上传失败');
+      if (background) setEnv({ stageTexture: result.url });
+      else addCard({ id: crypto.randomUUID(), name: file.name.replace(/\.[^.]+$/, ''), kind: 'person', portrait: result.url });
+    } catch (error) {
+      setUploadStatus(error instanceof Error ? error.message : '图片上传失败');
+    } finally {
+      setUploading(false);
+    }
+  }
+  const imageInput = (background: boolean) => <label className="btn small">
+    {background ? '上传背景图' : '导入卡牌图片'}
+    <input type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif" disabled={uploading}
+      onChange={event => { void importImage(event.target.files?.[0], background); event.target.value = ''; }}/>
+  </label>;
+  const [textForm, setTextForm] = useState({text:'', x:50, y:50, size:32, color:'#efe6d6'});
   const [libraryPickerOpen, setLibraryPickerOpen] = useState(false);
   const [effectPickerOpen, setEffectPickerOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -170,7 +199,7 @@ export function SimulatorControls({
 
   const applyCardEffect = useCallback((effect: CardFxId) => {
     if (!selectedCard) return;
-    setCard(selectedCard.id, { cardFx: effect });
+    setCard(selectedCard.id, { cardFx: effect, cardFxReplayKey: (selectedCard.cardFxReplayKey ?? 0) + 1 });
     setEffectPickerOpen(false);
   }, [selectedCard, setCard]);
 
@@ -199,94 +228,7 @@ export function SimulatorControls({
               }}
             />
           </div>
-          <div className="sim-field">
-            <label>X 位置</label>
-            <input
-              type="number" step="0.1"
-              value={c.x}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isNaN(v)) { setCard(state.selectedCardId!, { x: v }); selectCard(state.selectedCardId!); }
-              }}
-            />
-          </div>
-          <div className="sim-field">
-            <label>Y 位置</label>
-            <input
-              type="number" step="0.1"
-              value={c.y}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isNaN(v)) { setCard(state.selectedCardId!, { y: v }); selectCard(state.selectedCardId!); }
-              }}
-            />
-          </div>
-          <div className="sim-field">
-            <label>Z 位置</label>
-            <input
-              type="number" step="0.1"
-              value={c.z}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isNaN(v)) { setCard(state.selectedCardId!, { z: v }); selectCard(state.selectedCardId!); }
-              }}
-            />
-          </div>
-          <div className="sim-field">
-            <label>旋转 X(°)</label>
-            <input
-              type="number" step="1"
-              value={(c.rx * 180) / Math.PI}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isNaN(v)) { setCard(state.selectedCardId!, { rx: (v * Math.PI) / 180 }); selectCard(state.selectedCardId!); }
-              }}
-            />
-          </div>
-          <div className="sim-field">
-            <label>旋转 Y(°)</label>
-            <input
-              type="number" step="1"
-              value={(c.ry * 180) / Math.PI}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isNaN(v)) { setCard(state.selectedCardId!, { ry: (v * Math.PI) / 180 }); selectCard(state.selectedCardId!); }
-              }}
-            />
-          </div>
-          <div className="sim-field">
-            <label>旋转 Z(°)</label>
-            <input
-              type="number" step="1"
-              value={(c.rz * 180) / Math.PI}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isNaN(v)) { setCard(state.selectedCardId!, { rz: (v * Math.PI) / 180 }); selectCard(state.selectedCardId!); }
-              }}
-            />
-          </div>
-          <div className="sim-field">
-            <label>缩放 S</label>
-            <input
-              type="number" step="0.05"
-              value={c.s}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isNaN(v)) { setCard(state.selectedCardId!, { s: v }); selectCard(state.selectedCardId!); }
-              }}
-            />
-          </div>
-          <div className="sim-field">
-            <label>不透明度 O</label>
-            <input
-              type="number" step="0.05" min="0" max="1"
-              value={c.o}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isNaN(v)) { setCard(state.selectedCardId!, { o: Math.min(1, Math.max(0, v)) }); selectCard(state.selectedCardId!); }
-              }}
-            />
-          </div>
+          <CardTransformFields value={c} onChange={(patch) => setCard(c.id, patch)} />
           <div className="sim-field" style={{ gridColumn: '1/-1' }}>
             <label>卡牌特效</label>
             <button className="btn small" onClick={() => setEffectPickerOpen(true)}>
@@ -295,6 +237,7 @@ export function SimulatorControls({
             {c.cardFx && (
               <div className="sim-effect-item">
                 <span>{CARD_FX.find((effect) => effect.id === c.cardFx)?.label ?? c.cardFx}</span>
+                {isExitFx(c.cardFx) && <button className="btn small" onClick={() => rest.onReplayCardEffect(c.id)}>重播</button>}
                 <button className="btn small danger" onClick={() => setCard(c.id, { cardFx: undefined })}>移除</button>
               </div>
             )}
@@ -344,6 +287,7 @@ export function SimulatorControls({
           />
         </div>
         <div className="sim-field">
+          {imageInput(true)}
           <label>贴图混合强度</label>
           <input
             type="range" min="0" max="1" step="0.05"
@@ -437,10 +381,10 @@ export function SimulatorControls({
         <div className="sim-attr-group-title">特效</div>
         <div className="sim-chip-row">
           {EFFECTS.map((ef) => {
-            const existing = state.effects.find((e) => e.effect === ef.id && e.visible);
-            return chip(ef.id, ef.label, !!existing, () => {
+            const existing = state.effects.find((e) => e.effect === ef.id);
+            return chip(ef.id, ef.label, !!existing?.visible, () => {
               if (existing) {
-                setEffect(existing.id, { visible: false });
+                setEffect(existing.id, { visible: !existing.visible });
               } else {
                 addEffect({ effect: ef.id, strength: 0.7, visible: true });
               }
@@ -469,48 +413,42 @@ export function SimulatorControls({
             <input
               type="text"
               placeholder="输入舞台文字"
-              onChange={(e) => { (window as any).__simPendingText = e.target.value; }}
+              value={textForm.text} onChange={e=>setTextForm({...textForm,text:e.target.value})}
             />
           </div>
           <div className="sim-field">
             <label>X 位置(%)</label>
             <input
-              type="number" step="1" min="0" max="100" value={50}
-              onChange={(e) => { (window as any).__simPendingX = Number(e.target.value) || 50; }}
+              type="number" step="1" min="0" max="100" value={textForm.x} onChange={e=>setTextForm({...textForm,x:Number(e.target.value)})}
             />
           </div>
           <div className="sim-field">
             <label>Y 位置(%)</label>
             <input
-              type="number" step="1" min="0" max="100" value={50}
-              onChange={(e) => { (window as any).__simPendingY = Number(e.target.value) || 50; }}
+              type="number" step="1" min="0" max="100" value={textForm.y} onChange={e=>setTextForm({...textForm,y:Number(e.target.value)})}
             />
           </div>
           <div className="sim-field">
             <label>字体大小(px)</label>
             <input
-              type="number" step="1" value="32"
-              onChange={(e) => { (window as any).__simPendingSize = Number(e.target.value) || 32; }}
+              type="number" step="1" value={textForm.size} min={1} onChange={e=>setTextForm({...textForm,size:Math.max(1,Number(e.target.value))})}
             />
           </div>
           <div className="sim-field">
             <label>文字颜色</label>
             <input
-              type="color" value="#efe6d6"
-              onChange={(e) => { (window as any).__simPendingColor = e.target.value; }}
+              type="color" value={textForm.color} onChange={e=>setTextForm({...textForm,color:e.target.value})}
             />
           </div>
           <button
             className="btn small primary"
             onClick={() => {
-              const txt = (window as any).__simPendingText || '新文字';
-              if (!txt) return;
               addText({
-                text: txt,
-                x: ((window as any).__simPendingX ?? 50) / 100,
-                y: ((window as any).__simPendingY ?? 50) / 100,
-                fontSize: (window as any).__simPendingSize ?? 32,
-                color: (window as any).__simPendingColor ?? '#efe6d6',
+                text: textForm.text || '新文字',
+                x: textForm.x / 100,
+                y: textForm.y / 100,
+                fontSize: textForm.size,
+                color: textForm.color,
                 fontFamily: 'Noto Serif SC, serif',
                 fontWeight: 'normal',
                 align: 'center',
@@ -639,6 +577,7 @@ export function SimulatorControls({
 
         {/* 牌库导入按钮：点击弹出覆盖整个面板的浮层 */}
         <div className="sim-library-picker-wrap">
+          {imageInput(false)}
           <button
             className="btn small"
             onClick={() => { setLibraryPickerOpen(true); void loadLibrary(); }}
@@ -648,6 +587,7 @@ export function SimulatorControls({
           </button>
         </div>
 
+        {uploadStatus && <p role="alert">{uploadStatus}</p>}
         <div className="sim-card-columns">
           {/* 左：菜单卡牌库 */}
           <div className="sim-card-panel">
@@ -756,8 +696,9 @@ export function SimulatorControls({
                   onClick={() => { if (isCardFx(effect.id)) applyCardEffect(effect.id); }}
                 >
                   <span className="sim-effect-choice-title">{effect.label}</span>
-                  <span className="sim-effect-choice-kind">卡牌特效</span>
+                  <span className="sim-effect-choice-kind">{effect.symbolism}</span>
                   <span className="sim-effect-choice-hint">{effect.hint}</span>
+                  <span className="sim-effect-choice-hint">适用场景 · {effect.scene}</span>
                 </button>
               ))}
             </div>

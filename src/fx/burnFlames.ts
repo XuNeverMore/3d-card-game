@@ -1,12 +1,6 @@
 import * as THREE from 'three';
 
-const fragmentShader = `
-precision highp float;
-uniform vec2 uResolution;
-uniform float uTime;
-uniform float uRadius;
-uniform float uIgnition;
-
+export const burnFireField = `
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
@@ -36,9 +30,7 @@ float edgeScale(float angle) {
     + sin(angle * 13.0 - 1.2) * 0.045 + sin(angle * 29.0) * 0.022;
 }
 
-void main() {
-  // 与 2D 卡面使用相同的像素坐标和蚀孔轮廓。
-  vec2 pixel = vec2(gl_FragCoord.x, uResolution.y - gl_FragCoord.y);
+vec4 sampleBurnFire(vec2 pixel, float uTime, float uRadius, float uIgnition) {
   vec2 flow = pixel * vec2(0.045, 0.032) + vec2(0.0, uTime * 2.8);
   vec2 warp = vec2(fbm(flow + vec2(0.0, uTime * 0.3)), fbm(flow + 6.7));
   float turbulence = fbm(flow + warp * 3.5);
@@ -71,7 +63,20 @@ void main() {
   color = mix(color, vec3(1.0, 0.65, 0.09), smoothstep(0.35, 0.78, heat));
   color = mix(color, vec3(1.0, 0.94, 0.66), smoothstep(0.75, 1.0, heat));
   float alpha = clamp(density * 2.2 + rootHeat * 0.7, 0.0, 0.97) * uIgnition;
-  gl_FragColor = vec4(color, alpha);
+  return vec4(color, alpha);
+}
+`;
+
+const fragmentShader = `
+precision highp float;
+uniform vec2 uResolution;
+uniform float uTime;
+uniform float uRadius;
+uniform float uIgnition;
+${burnFireField}
+void main() {
+  vec2 pixel = vec2(gl_FragCoord.x, uResolution.y - gl_FragCoord.y);
+  gl_FragColor = sampleBurnFire(pixel, uTime, uRadius, uIgnition);
 }
 `;
 

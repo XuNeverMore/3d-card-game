@@ -11,7 +11,7 @@ import {
   DEFAULT_NAME_SEAL_INSET, DEFAULT_NAME_SEAL_PAD_X, DEFAULT_NAME_SEAL_PAD_Y,
   matchBackStyle, resolveBackSource,
 } from '../core/schema';
-import { CARD_RATIO, TEX_W, TEX_H, drawCard, drawBack } from '../cards/cardArt';
+import { CARD_RATIO, TEX_W, TEX_H, drawCard, drawBack, nameSealLayout } from '../cards/cardArt';
 import { api } from '../api';
 
 export { CARD_RATIO, TEX_W, TEX_H };
@@ -43,6 +43,16 @@ function cacheKey(card: Card, palette: PaletteId, styleId: string | undefined, s
 /** 同步取样式（未加载返回 null；调用方应在 onStyleChange 后重画） */
 export function getStyleSync(styleId?: string): CardStyle | null {
   return styleId ? (styleCache.get(styleId) ?? null) : null;
+}
+
+export function getCardSealRect(name: string, styleId: string | undefined, width: number, height: number) {
+  const style = getStyleSync(styleId);
+  const seal = style?.nameSeal;
+  const frame = style?.frontFrame ? imageCache.get(style.frontFrame) : undefined;
+  return nameSealLayout(width, height, {
+    nameSealInsetX: seal?.insetX, nameSealInsetY: seal?.insetY,
+    nameSealPadX: seal?.padX, nameSealPadY: seal?.padY,
+  }, name, Boolean(frame?.naturalWidth));
 }
 
 /** 拉取样式并通知重画 */

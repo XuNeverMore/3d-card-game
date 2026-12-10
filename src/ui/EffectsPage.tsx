@@ -1,13 +1,13 @@
 'use client';
 
 /** 卡牌特效总览：目录、筛选、实时预览与调用示例，全部来自 src/fx 注册表。 */
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import type { Card } from '../core/schema';
 import { api } from '../api';
 import { localDemo } from '../core/demo';
 import { BrandHome } from './BrandHome';
-import { frameBus } from '../three/bus';
+import { CardTransformFields, type CardTransform } from '../simulator/CardTransformFields';
 import { EffectPreview } from '../fx/EffectPreview';
 import { FX_CATALOG, FX_GROUP_META, findFx, isCardFx, type FxGroup, type FxId } from '../fx/catalog';
 
@@ -19,7 +19,8 @@ export function EffectsPage() {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<FxId>(FX_CATALOG[0].id);
   const [strength, setStrength] = useState(1);
-  const [cardSize, setCardSize] = useState(85);
+  const [transform, setTransform] = useState<CardTransform>({ x: 0, y: 3, z: 0, rx: 0, ry: 0, rz: 0, s: 1, o: 1 });
+  const updateTransform = (patch: Partial<CardTransform>) => setTransform((previous) => ({ ...previous, ...patch }));
   const [paused, setPaused] = useState(false);
   const [replayKey, setReplayKey] = useState(0);
   const [copied, setCopied] = useState(false);
@@ -28,8 +29,6 @@ export function EffectsPage() {
   const [cardId, setCardId] = useState('caocao');
 
   useEffect(() => {
-    // 预览不依赖播放器的帧状态，避免从项目页切过来时承接到旧的卡牌坐标
-    frameBus.state = null;
     api.sample('chibi').then((s) => {
       const deck = (s.project as { deck?: { cards?: Card[] } })?.deck;
       if (deck?.cards?.length) setCards(deck.cards);
@@ -41,7 +40,7 @@ export function EffectsPage() {
   const list = useMemo(() => FX_CATALOG.filter((fx) => {
     if (filter !== 'all' && fx.group !== filter) return false;
     const q = query.trim().toLowerCase();
-    return !q || `${fx.label} ${fx.hint} ${fx.id}`.toLowerCase().includes(q);
+    return !q || `${fx.label} ${fx.hint} ${fx.symbolism} ${fx.scene} ${fx.id}`.toLowerCase().includes(q);
   }), [filter, query]);
 
   const choose = (id: FxId) => {
@@ -69,10 +68,14 @@ export function EffectsPage() {
       </div>
 
       <div className="fx-toolbar">
-        <label className="fx-field fx-card-size">
-          <span>卡牌大小 <b>{cardSize}%</b></span>
-          <input type="range" min={1} max={150} step={1} value={cardSize} aria-label="卡牌大小" aria-valuetext={`${cardSize}%，卡牌高度占画面最短边的百分比`} onChange={(e) => setCardSize(Number(e.target.value))} />
-        </label>
+        {isCardFx(selected) && (
+          <label className="fx-field fx-card-size">
+            <span>卡牌大小 <b>{Math.round(transform.s * 100)}%</b></span>
+            <input type="range" min={1} max={Math.max(150, Math.round(transform.s * 100))} step={1}
+              aria-label="卡牌大小" value={Math.round(transform.s * 100)}
+              onChange={(e) => updateTransform({ s: Number(e.target.value) / 100 })} />
+          </label>
+        )}
         <input className="fx-search" placeholder="搜索特效名称 / 关键词" value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className="fx-filters">
           {FILTERS.map((f) => (
@@ -123,8 +126,8 @@ export function EffectsPage() {
             </div>
           </div>
 
-          <div className={`fx-stage ${isCardFx(meta.id) ? 'is-card-fx' : ''}`} style={{ '--fx-card-height': `${cardSize}cqmin` } as CSSProperties}>
-            <EffectPreview key={`${meta.id}-${replayKey}`} id={meta.id} card={card} strength={strength} paused={paused} cardSize={cardSize} />
+          <div className="fx-stage">
+            <EffectPreview id={meta.id} card={card} transform={transform} strength={strength} paused={paused} replayKey={replayKey} />
           </div>
 
           <div className="fx-controls">
@@ -141,7 +144,16 @@ export function EffectsPage() {
                 <input type="range" min={0.1} max={1.5} step={0.05} value={strength} onChange={(e) => setStrength(Number(e.target.value))} />
               </label>
             )}
+            {isCardFx(meta.id) && (
+              <div className="fx-transform-fields">
+                <CardTransformFields value={transform} onChange={updateTransform} />
+              </div>
+            )}
             <p className="fx-detail-text">{meta.detail}</p>
+            <dl className="fx-narrative">
+              <dt>象征含义</dt><dd>{meta.symbolism}</dd>
+              <dt>适用场景</dt><dd>{meta.scene}</dd>
+            </dl>
           </div>
 
           <div className="fx-usage">
@@ -150,7 +162,6 @@ export function EffectsPage() {
               <button className="btn small ghost" onClick={copyUsage}>{copied ? '已复制' : '复制'}</button>
             </div>
             <pre><code>{meta.usage}</code></pre>
-            <div className="hint">特效实现统一放在 <code>src/fx/</code>；场景粒子沿用 <code>EffectLayer</code>，卡牌特效可直接嵌入任意页面。</div>
           </div>
         </section>
       </div>

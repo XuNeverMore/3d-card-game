@@ -6,6 +6,7 @@
  */
 
 import { useReducer, useCallback } from 'react';
+import { emptyAnimation, normalizeAnimation } from './animation';
 import type { Card } from '../core/schema';
 import type {
   SimulatorState, SimulatorAction, SimCard, SimText, SimEffect,
@@ -31,8 +32,10 @@ function newCard(card: Card, overrides?: Partial<Omit<SimCard, 'id' | 'card'>>):
   };
 }
 
-export function simulatorReducer(state: SimulatorState, action: SimulatorAction): SimulatorState {
+function reduceScene(state: SimulatorState, action: SimulatorAction): SimulatorState {
   switch (action.type) {
+    case 'EDIT_ANIMATION':
+      return { ...state, animation: action.update(state.animation ?? emptyAnimation()) };
     case 'ADD_CARD':
       return {
         ...state,
@@ -87,7 +90,7 @@ export function simulatorReducer(state: SimulatorState, action: SimulatorAction)
     case 'SET_SCALE_PRESET':
       return { ...state, scalePreset: action.value };
     case 'LOAD_STATE':
-      return action.state;
+      return { ...action.state, animation: normalizeAnimation(action.state) };
     /* ---------- 环境/相机/文字/特效/播放 ---------- */
     case 'SET_ENV':
       return { ...state, env: { ...state.env, ...action.patch } };
@@ -120,6 +123,14 @@ export function simulatorReducer(state: SimulatorState, action: SimulatorAction)
     default:
       return state;
   }
+}
+
+export function simulatorReducer(state: SimulatorState, action: SimulatorAction): SimulatorState {
+  const next = reduceScene(state, action);
+  if (['REMOVE_CARD','REMOVE_FROM_STAGE','REMOVE_TEXT','REMOVE_EFFECT'].includes(action.type)) {
+    return { ...next, animation: normalizeAnimation(next) };
+  }
+  return next;
 }
 
 /** 创建模拟器状态 hook。初始 state 可传入，用于外部受控。 */

@@ -9,6 +9,7 @@
 import type {
   Card, PaletteId, TerrainId, TimeOfDay, WeatherId, EffectId,
 } from '../core/schema';
+import { emptyAnimation, type Animation } from './animation';
 import type { CardFxId } from '../fx/catalog';
 
 // 向外再导出一次，供控制面板等直接从 ./types 一站式引入
@@ -37,6 +38,7 @@ export interface SimCard {
   selected: boolean;
   /** 卡牌自身特效（来自 src/fx/catalog.ts 的 CARD_FX，与舞台特效分离） */
   cardFx?: CardFxId;
+  cardFxReplayKey?: number;
 }
 
 /* --------------------------------- 舞台环境 --------------------------------- */
@@ -107,6 +109,7 @@ export interface SimEffect {
 /* --------------------------------- 模拟器完整状态 --------------------------------- */
 
 export interface SimulatorState {
+  animation?: Animation;
   /** 舞台上的卡牌 */
   cards: SimCard[];
   /** 菜单中的卡牌库（已从牌库导入，尚未拖入舞台） */
@@ -132,6 +135,7 @@ export interface SimulatorState {
 export const DEFAULT_SIM_STATE: SimulatorState = {
   cards: [],
   libraryCards: [],
+  animation: emptyAnimation(),
   env: {
     terrain: 'plain',
     weather: 'clear',
@@ -158,6 +162,7 @@ export const DEFAULT_SIM_STATE: SimulatorState = {
 /* --------------------------------- 事件类型 --------------------------------- */
 
 export type SimulatorAction =
+  | { type: 'EDIT_ANIMATION'; update: (a: Animation) => Animation }
   | { type: 'ADD_CARD'; card: SimCard }
   | { type: 'REMOVE_CARD'; id: string }
   | { type: 'SET_CARD'; id: string; patch: Partial<Omit<SimCard, 'id' | 'card' | 'selected'>> }

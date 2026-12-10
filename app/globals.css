@@ -878,7 +878,7 @@ body.recording { background: #000; }
 /* 网格表单 */
 .sim-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
 .sim-field { display: flex; flex-direction: column; gap: 4px; }
-.sim-field label { font-size: 10px; color: var(--text-faint); }
+.sim-field label, label.sim-field > span { font-size: 10px; color: var(--text-faint); }
 .sim-checkbox-label { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-dim); cursor: pointer; }
 .sim-checkbox-label input { width: 16px; height: 16px; accent-color: var(--gold); }
 
@@ -1001,6 +1001,8 @@ body.recording { background: #000; }
   background: radial-gradient(ellipse at 50% 50%, #1a1713 0%, #0c0b0a 70%, #070606 100%);
 }
 .fx-stage > canvas { display: block; width: 100%; height: 100%; }
+.fx-transform-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.fx-transform-fields input { min-width: 0; width: 100%; }
 .fx-controls { display: grid; gap: 8px; }
 .fx-field { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-dim); }
 .fx-field select { width: auto; min-width: 160px; }
@@ -1009,6 +1011,9 @@ body.recording { background: #000; }
 .fx-card-size { flex-wrap: wrap; }
 .fx-card-size input { width: 160px; }
 .fx-detail-text { margin: 0; font-size: 12.5px; line-height: 1.8; color: var(--text-dim); }
+.fx-narrative { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; row-gap: 3px; margin: 0; font-size: 12px; line-height: 1.7; }
+.fx-narrative dt { color: var(--text-faint); }
+.fx-narrative dd { margin: 0; color: var(--text-dim); }
 .fx-usage { border: 1px solid var(--line-soft); border-radius: 10px; padding: 10px 12px; background: rgba(0,0,0,.16); }
 .fx-usage-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--gold); letter-spacing: 1px; }
 .fx-usage pre { margin: 8px 0; padding: 10px; overflow-x: auto; border-radius: 6px; background: #0c0b09; font-size: 11.5px; line-height: 1.6; color: #d9c9a8; }

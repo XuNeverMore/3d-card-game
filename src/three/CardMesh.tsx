@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Card, PaletteId } from '../core/schema';
@@ -11,11 +11,14 @@ import { CARD_W, CARD_H } from '../core/layout';
 import { CARD_THICKNESS, CARD_CORNER_RATIO } from '../core/cardMetrics';
 import { PALETTE_META } from '../core/schema';
 import { makeGlowCanvas, GLOW_BAND } from './glowEdge';
-import { frameBus } from './bus';
+import { FrameBusContext } from './bus';
 import { cardSize, drawCard } from '../cards/cardArt';
 import { transport } from '../player';
 import { useStudio } from '../store';
-import type { CardFxId } from '../fx/catalog';
+import { BURN_AWAY_ID, DEVOUR_ID, isExitFx, type CardFxId } from '../fx/catalog';
+import { CardExit } from './CardExit';
+import { DevouredCard } from './DevouredCard';
+import { BurningCard } from './BurningCard';
 import { CardFxAura } from './CardFxAura';
 
 const W = CARD_W;
@@ -33,6 +36,8 @@ interface CardMeshProps {
   /** 独立的卡牌自身特效，来自 src/fx/catalog.ts 的 CARD_FX */
   cardFx?: CardFxId;
   cardFxPaused?: boolean;
+  cardFxOpacity?: number;
+  cardFxReplayKey?: number;
   palette: PaletteId;
   hovered: boolean;
   selected: boolean;
@@ -44,7 +49,9 @@ interface CardMeshProps {
   focusPose: { x: number; y: number; z: number; rx: number; ry: number; s: number; glow: number } | null;
 }
 
-export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaused = false, palette, hovered, selected, onHover, onSelect, onInfo, focusPose }: CardMeshProps) {
+export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaused = false, cardFxOpacity = 1, cardFxReplayKey, palette, hovered, selected, onHover, onSelect, onInfo, focusPose }: CardMeshProps) {
+  const frameBus = useContext(FrameBusContext);
+  const exitFx = cardFx && isExitFx(cardFx) ? cardFx : undefined;
   const group = useRef<THREE.Group>(null);
   // 讲解位姿也要插值，否则从时间轴切到讲解的瞬间卡片会瞬移
   const focused = useRef({ active: false, t: 0 });
@@ -247,13 +254,13 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
     }
     const clip = video.current;
     if (clip && g.visible && clip.readyState >= 1) {
-      const playing = transport.playing && !focusPose;
-      const elapsed = Math.max(0, st.time - videoStart);
+      const playing = (frameBus.timelineDriven ? Boolean(frameBus.playbackSpeed) : transport.playing) && !focusPose;
+      const elapsed = Math.max(0, st.time - (frameBus.timelineDriven ? 0 : videoStart));
       const target = Number.isFinite(clip.duration) && clip.duration > 0 ? elapsed % clip.duration : elapsed;
       const drift = Math.abs(clip.currentTime - target);
       if (!clip.seeking && drift > (playing ? 0.2 : 0.04)) clip.currentTime = target;
       if (playing) {
-        clip.playbackRate = transport.speed;
+        clip.playbackRate = frameBus.playbackSpeed || transport.speed;
         if (clip.paused) void clip.play().catch(() => {});
       } else if (!clip.paused) {
         clip.pause();
@@ -286,7 +293,7 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
       view.y + (ty - view.y) * k,
       view.z + (tz - view.z) * k,
     );
-    g.rotation.set(view.rx + (rx - view.rx) * k, view.ry + (ry - view.ry) * k, 0, 'YXZ');
+    g.rotation.set(view.rx + (rx - view.rx) * k, view.ry + (ry - view.ry) * k, tracked?.rz ?? 0, 'YXZ');
     const lift = view.focused ? 0.02 : 0;
     g.position.y += lift;
     // 放大讲解时轻微上下浮动，像悬在半空；幅度随聚焦权重渐入，避免普通卡阵也在飘
@@ -297,7 +304,7 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
     // 悬停/选中时轻微抬起
     const hoverLift = hovered ? 0.12 : 0;
     const selectLift = selected ? 0.06 : 0;
-    if (hoverLift || selectLift) {
+    if (!frameBus.timelineDriven && (hoverLift || selectLift)) {
       g.position.y += (hoverLift + selectLift) * s;
     }
 
@@ -314,7 +321,7 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
     // 那正是「放大后发灰、发白、边缘发糊」的根源；发光交给荧光边缘去做。
     const targetEmissive = (hovered ? 0.1 : 0) + (selected ? 0.05 : 0);
     front.emissive.set('#8a6f3f');
-    front.emissiveIntensity += (targetEmissive - front.emissiveIntensity) * Math.min(1, dt * 6);
+    front.emissiveIntensity += (targetEmissive - front.emissiveIntensity) * (frameBus.timelineDriven ? 1 : Math.min(1, dt * 6));
     const alpha = focusPose ? 1 : view.o;
     for (let i = 0; i < 4; i++) {
       const m = mats[i] as THREE.MeshStandardMaterial;
@@ -376,8 +383,9 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
   return (
     <group ref={group}>
       <mesh
-        geometry={geometry}
-        material={mats}
+        key={exitFx ? 'exit' : 'solid'}
+        geometry={exitFx ? undefined : geometry}
+        material={exitFx ? undefined : mats}
         castShadow
         receiveShadow
         onPointerOver={handleOver}
@@ -392,9 +400,15 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
           // 双击：进入讲解位（运镜到左半边 + 看简介）
           onInfo(instanceId ?? card.id);
         }}
-      />
-      {/* 特效只在卡牌轮廓外发射；CardMesh 正反面始终正常绘制，背面与牌库卡背一致 */}
-      {cardFx && <CardFxAura effect={cardFx} paused={cardFxPaused} />}
+      >
+        {cardFx === BURN_AWAY_ID && <BurningCard key={cardFxReplayKey} paused={cardFxPaused} opacity={cardFxOpacity} />}
+        {cardFx === DEVOUR_ID && <DevouredCard key={cardFxReplayKey} paused={cardFxPaused} opacity={cardFxOpacity} />}
+        {exitFx && (
+          <CardExit key={`${exitFx}-${cardFxReplayKey ?? 0}`} effect={exitFx} front={frontTex} back={backTex}
+            name={renderCard.name} styleId={styleId} paused={cardFxPaused} opacity={cardFxOpacity} />
+        )}
+      </mesh>
+      {cardFx && cardFx !== BURN_AWAY_ID && cardFx !== DEVOUR_ID && !isExitFx(cardFx) && <CardFxAura key={`${cardFx}-${cardFxReplayKey ?? 0}`} effect={cardFx} paused={cardFxPaused} opacity={cardFxOpacity} />}
 
       {/* 可选荧光边缘叠加层；舞台模拟器关闭此层，避免卡面上出现半透明附着区域 */}
       {showGlow && (
