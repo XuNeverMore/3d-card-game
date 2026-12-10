@@ -137,6 +137,13 @@ export function WelcomeScreen() {
             onClick={() => router.push('/styles')}
             accent="#9b8fd4"
           />
+          <ActionCard
+            title="舞台模拟器"
+            desc="独立的卡牌预览与特效运镜沙盘，适合快速试看卡牌、天气、白天黑夜与运镜"
+            glyph="🎬"
+            onClick={() => router.push('/simulator')}
+            accent="#e0894f"
+          />
         </div>
 
         <div className="panel-title" style={{ marginBottom: 12 }}>我的项目</div>
