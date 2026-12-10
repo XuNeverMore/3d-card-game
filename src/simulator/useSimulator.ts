@@ -20,8 +20,9 @@ function newCard(card: Card, overrides?: Partial<Omit<SimCard, 'id' | 'card'>>):
   return {
     id: id(),
     card,
+    // 初始位置在舞台中心（x=0, z=0），正面朝相机（rx=0），避免平躺导致从俯视相机只看到边面而看不见卡片
     x: 0, y: 0.03, z: 0,
-    rx: -Math.PI / 2, ry: 0, rz: 0,
+    rx: 0, ry: 0, rz: 0,
     s: 1, o: 1,
     selected: false,
     ...overrides,
