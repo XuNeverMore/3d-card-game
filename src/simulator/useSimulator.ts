@@ -78,6 +78,8 @@ export function simulatorReducer(state: SimulatorState, action: SimulatorAction)
       };
     case 'SET_SCALE_PRESET':
       return { ...state, scalePreset: action.value };
+    case 'LOAD_STATE':
+      return action.state;
     /* ---------- 环境/相机/文字/特效/播放 ---------- */
     case 'SET_ENV':
       return { ...state, env: { ...state.env, ...action.patch } };
@@ -156,6 +158,11 @@ export function useSimulator(initial?: Partial<SimulatorState>) {
     });
   }, [state.cards, state.scalePreset, setCard]);
 
+  /** 从存档恢复整个模拟器状态（JSON 导入 / 首页点击存档后调用） */
+  const loadState = useCallback((next: SimulatorState) => {
+    dispatch({ type: 'LOAD_STATE', state: next });
+  }, []);
+
   /* ---------- 环境 ---------- */
   const setEnv = useCallback((patch: Partial<SimStageEnv>) => dispatch({ type: 'SET_ENV', patch }), []);
 
@@ -195,6 +202,7 @@ export function useSimulator(initial?: Partial<SimulatorState>) {
     removeFromStage,
     setScalePreset,
     applyScalePreset,
+    loadState,
     // 环境
     setEnv,
     // 相机

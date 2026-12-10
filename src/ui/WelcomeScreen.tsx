@@ -6,6 +6,9 @@ import { deleteLocalDraft, listLocalDrafts, useStudio } from '../store';
 import type { Project } from '../core/schema';
 import { toast } from './toast';
 import { localDemo } from '../core/demo';
+import {
+  listSimSaves, readSimSave, deleteSimSave,
+} from '../simulator/Simulator';
 
 export function WelcomeScreen() {
   const router = useRouter();
@@ -14,13 +17,38 @@ export function WelcomeScreen() {
   const [drafts, setDrafts] = useState<Project[]>([]);
   const [loading, setLoading] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [saves, setSaves] = useState<{ id: string; title: string; updatedAt: string; cardCount: number }[]>([]);
+  const [showSaves, setShowSaves] = useState(true);
+  const [saveDeleting, setSaveDeleting] = useState<string | null>(null);
   const setPanel = useStudio((s) => s.setPanel);
 
   useEffect(() => {
     api.samples().then(setSamples).catch(() => setSamples([]));
     api.listProjects().then(setProjects).catch(() => setProjects([]));
     setDrafts(listLocalDrafts());
+    setSaves(listSimSaves());
   }, []);
+
+  /** 点击模拟器存档：写入 sessionStorage 后跳转到模拟器页恢复 */
+  const openSave = (id: string) => {
+    sessionStorage.setItem('stagecraft.sim.load', id);
+    router.push('/simulator');
+  };
+
+  const removeSave = async (id: string) => {
+    if (saveDeleting) return;
+    if (!confirm('删除这个模拟器存档？')) return;
+    setSaveDeleting(id);
+    try {
+      deleteSimSave(id);
+      setSaves(listSimSaves());
+      toast('存档已删除', 'ok');
+    } catch (err) {
+      toast(`删除失败：${(err as Error).message}`, 'error');
+    } finally {
+      setSaveDeleting(null);
+    }
+  };
 
   const loadProject = async (id: string, getPayload: () => Promise<unknown>) => {
     if (loading) return;
@@ -89,8 +117,62 @@ export function WelcomeScreen() {
 
   return (
     <div style={{ position: 'relative', height: '100%', overflow: 'auto', background: 'radial-gradient(ellipse at 50% -10%, #241d13 0%, #0a0908 55%)' }}>
-      <div style={{ maxWidth: 1080, margin: '0 auto', padding: '7vh 28px 60px' }}>
-        <div style={{ textAlign: 'center', marginBottom: 54 }}>
+      <div style={{ maxWidth: 1080, margin: '0 auto', padding: '7vh 24px 60px', display: 'flex', gap: 24 }}>
+        {/* 左侧：模拟器存档列表（可隐藏） */}
+        <aside
+          style={{
+            width: 250,
+            flexShrink: 0,
+            borderRight: '1px solid var(--line)',
+            paddingRight: 16,
+            display: showSaves ? 'block' : 'none',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+            <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: 'var(--text-faint)' }}>模拟器存档</div>
+            <button
+              onClick={() => setShowSaves(!showSaves)}
+              className="btn small ghost"
+              style={{ padding: '2px 6px', fontSize: 10 }}
+              title={showSaves ? '隐藏存档列表' : '显示存档列表'}
+            >
+              {showSaves ? '×' : '≡'}
+            </button>
+          </div>
+          {saves.length === 0 ? (
+            <div style={{ fontSize: 11.5, color: 'var(--text-faint)', padding: '8px 0', fontStyle: 'italic' }}>暂无模拟器存档</div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {saves.map((s) => (
+                <div key={s.id} style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 8, background: 'rgba(255,255,255,0.03)', cursor: 'pointer' }}
+                  onClick={(e) => { e.stopPropagation(); void openSave(s.id); }}
+                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--accent)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--line)'; }}
+                >
+                  <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text)', marginBottom: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {s.title}
+                  </div>
+                  <div style={{ fontSize: 10, color: 'var(--text-faint)', marginBottom: 6, display: 'flex', gap: 6 }}>
+                    <span>{s.cardCount} 张卡</span>
+                    <span>{new Date(s.updatedAt).toLocaleString().slice(0, 16)}</span>
+                  </div>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); void removeSave(s.id); }}
+                    className="btn small danger"
+                    disabled={saveDeleting === s.id}
+                    style={{ fontSize: 10, padding: '2px 6px' }}
+                  >
+                    {saveDeleting === s.id ? '删中…' : '删除'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </aside>
+
+        {/* 右侧：主内容 */}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ textAlign: 'center', marginBottom: 54 }}>
           <div style={{ fontFamily: 'var(--font-serif)', fontSize: 64, letterSpacing: '0.3em', background: 'linear-gradient(100deg,#f0d9a8,#c9a86a 50%,#8b6b39)', WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent', marginBottom: 10 }}>
             史卡
           </div>
@@ -228,6 +310,7 @@ export function WelcomeScreen() {
         </div>
       </div>
     </div>
+  </div>
   );
 }
 

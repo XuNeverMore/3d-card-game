@@ -163,6 +163,7 @@ export type SimulatorAction =
   | { type: 'DRAG_TO_STAGE'; cardId: string }
   | { type: 'REMOVE_FROM_STAGE'; id: string }
   | { type: 'SET_SCALE_PRESET'; value: number }
+  | { type: 'LOAD_STATE'; state: SimulatorState }
   | { type: 'SET_ENV'; patch: Partial<SimStageEnv> }
   | { type: 'SET_CAMERA'; patch: Partial<SimCamera> }
   | { type: 'ADD_TEXT'; text: SimText }

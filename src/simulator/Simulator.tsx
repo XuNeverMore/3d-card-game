@@ -14,6 +14,7 @@
  *   · 文字：在舞台上添加任意文字，可调字体/颜色/大小/位置/透明度
  *   · 元素位移：选中卡牌后可调整 X/Y/Z 位置、缩放、旋转、不透明度
  *   · 缩放预设：预设几个卡牌在舞台中的大小，统一修改缩放
+ *   · 存档：将当前舞台状态保存为 JSON 文件，或存入本地存档；下次可继续游玩
  *   · 左侧控制面板可关闭；顶部提供返回首页入口
  *
  * 本组件完全独立于「项目/时间轴」体系，只依赖 React + @react-three/fiber，
@@ -30,6 +31,55 @@ import type { Card } from '../core/schema';
 import type { SimulatorState } from './types';
 import { api } from '../api';
 import { useRouter } from 'next/navigation';
+
+/** localStorage 键前缀：模拟器存档 */
+const SIM_LS_PREFIX = 'stagecraft.sim.v1.';
+
+function simLsKey(id: string) { return `${SIM_LS_PREFIX}${id}`; }
+
+function newSimId() { return `sim-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`; }
+
+/** 扫描本机所有模拟器存档（供首页列表展示） */
+export function listSimSaves(): { id: string; title: string; updatedAt: string; cardCount: number }[] {
+  const out: { id: string; title: string; updatedAt: string; cardCount: number }[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith(SIM_LS_PREFIX)) continue;
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        const data = JSON.parse(raw) as { id?: string; title?: string; updatedAt?: string; state?: SimulatorState };
+        if (data.id && data.state) {
+          out.push({
+            id: data.id,
+            title: data.title || '未命名存档',
+            updatedAt: data.updatedAt ?? '',
+            cardCount: data.state.cards?.length ?? 0,
+          });
+        }
+      } catch { /* 忽略损坏的存档 */ }
+    }
+  } catch { /* localStorage 不可用时返回空 */ }
+  return out.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+}
+
+/** 读取某个模拟器存档的完整状态 */
+export function readSimSave(id: string): SimulatorState | null {
+  try {
+    const raw = localStorage.getItem(simLsKey(id));
+    if (!raw) return null;
+    const data = JSON.parse(raw) as { state?: SimulatorState };
+    return data.state ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 删除某个模拟器存档 */
+export function deleteSimSave(id: string) {
+  try { localStorage.removeItem(simLsKey(id)); } catch { /* ignore */ }
+}
 
 export interface SimulatorProps {
   /** 初始状态（部分覆盖默认值） */
@@ -62,6 +112,7 @@ export function Simulator({
     removeFromStage: removeFromStageAction,
     setScalePreset: setScalePresetAction,
     applyScalePreset: applyScalePresetAction,
+    loadState: loadStateAction,
     // 环境
     setEnv,
     // 相机
@@ -85,9 +136,11 @@ export function Simulator({
   const [libraryDecks, setLibraryDecks] = useState<{ deckId: string; deckTitle: string; card: Card }[]>([]);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [dragCardId, setDragCardId] = useState<string | null>(null);
+  const [saveTitle, setSaveTitle] = useState('');
 
   const canvasWrapRef = useRef<HTMLDivElement>(null);
   const bgTextureRef = useRef<THREE.Texture | null>(null);
+  const jsonInputRef = useRef<HTMLInputElement>(null);
 
   /* ---------- 返回首页 ---------- */
   const goHome = useCallback(() => {
@@ -118,6 +171,21 @@ export function Simulator({
       bgTextureRef.current = null;
     };
   }, [state.env.stageTexture]);
+
+  /* ---------- 首页点击存档后恢复状态 ---------- */
+  useEffect(() => {
+    // 通过 sessionStorage 传递待加载的存档 id（首页点击存档后设置）
+    try {
+      const pending = sessionStorage.getItem('stagecraft.sim.load');
+      if (pending) {
+        sessionStorage.removeItem('stagecraft.sim.load');
+        const saved = readSimSave(pending);
+        if (saved) {
+          loadStateAction(saved);
+        }
+      }
+    } catch { /* ignore */ }
+  }, [loadStateAction]);
 
   /* ---------- 从牌库导入卡牌（入菜单，不直接上舞台） ---------- */
   const loadLibrary = useCallback(async () => {
@@ -171,6 +239,60 @@ export function Simulator({
     }
   }, [dragCardId, dragToStage]);
 
+  /* ---------- 存档为 JSON 文件（下载） ---------- */
+  const exportToJson = useCallback(() => {
+    const payload = {
+      id: newSimId(),
+      title: saveTitle || '模拟器存档',
+      updatedAt: new Date().toISOString(),
+      state,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `stagecraft-sim-${new Date().toISOString().slice(0, 16).replace(/:/g, '-')}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, [state, saveTitle]);
+
+  /* ---------- 从 JSON 文件加载 ---------- */
+  const handleJsonImport = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const data = JSON.parse(ev.target!.result as string) as { state?: SimulatorState };
+        if (data.state) {
+          loadStateAction(data.state);
+        }
+      } catch (err) {
+        console.warn('[Simulator] 存档文件格式错误', err);
+      }
+    };
+    reader.readAsText(f);
+    e.target.value = '';
+  }, [loadStateAction]);
+
+  /* ---------- 保存到本地存档（localStorage） ---------- */
+  const saveToLocal = useCallback(() => {
+    const id = newSimId();
+    const payload = {
+      id,
+      title: saveTitle || '模拟器存档',
+      updatedAt: new Date().toISOString(),
+      state,
+    };
+    try {
+      localStorage.setItem(simLsKey(id), JSON.stringify(payload));
+    } catch (err) {
+      console.warn('[Simulator] 本地存档失败', err);
+    }
+  }, [state, saveTitle]);
+
   return (
     <div
       className={`simulator ${className ?? ''}`}
@@ -182,7 +304,7 @@ export function Simulator({
         overflow: 'hidden',
       }}
     >
-      {/* 顶部操作栏：返回首页、开关控制面板 */}
+      {/* 顶部操作栏：返回首页、存档/读档、开关控制面板 */}
       <header className="simulator-topbar">
         <button
           className="btn small ghost"
@@ -192,13 +314,43 @@ export function Simulator({
           ← 返回首页
         </button>
         <span className="spacer" />
-        <button
-          className="btn small ghost"
-          onClick={() => setShowControls((v) => !v)}
-          title={showControls ? '关闭控制面板' : '打开控制面板'}
-        >
-          {showControls ? '隐藏面板' : '显示面板'}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <input
+            ref={jsonInputRef}
+            type="file"
+            accept=".json"
+            hidden
+            onChange={handleJsonImport}
+          />
+          <button
+            className="btn small ghost"
+            onClick={() => jsonInputRef.current?.click()}
+            title="从 JSON 文件读档"
+          >
+            📂 读档
+          </button>
+          <button
+            className="btn small ghost"
+            onClick={exportToJson}
+            title="存档为 JSON 文件"
+          >
+            💾 存档
+          </button>
+          <button
+            className="btn small ghost"
+            onClick={() => { setSaveTitle(''); saveToLocal(); }}
+            title="保存到本地存档列表"
+          >
+            📋 本地存档
+          </button>
+          <button
+            className="btn small ghost"
+            onClick={() => setShowControls((v) => !v)}
+            title={showControls ? '关闭控制面板' : '打开控制面板'}
+          >
+            {showControls ? '隐藏面板' : '显示面板'}
+          </button>
+        </div>
       </header>
 
       {/* 3D 舞台画布 */}
@@ -279,6 +431,20 @@ export function Simulator({
       {/* 控制面板（可关闭） */}
       {showControls && (
         <div className="simulator-controls-wrap">
+          <div style={{ padding: 8, borderBottom: '1px solid var(--line)', display: 'flex', gap: 6 }}>
+            <label style={{ fontSize: 11, color: 'var(--text-faint)', flex: 1 }}>存档标题</label>
+            <input
+              type="text"
+              value={saveTitle}
+              onChange={(e) => setSaveTitle(e.target.value)}
+              placeholder="可选"
+              style={{
+                width: 90, fontSize: 11, padding: '2px 4px',
+                background: 'var(--panel-2)', color: 'var(--text)',
+                border: '1px solid var(--line)', borderRadius: 3,
+              }}
+            />
+          </div>
           <SimulatorControls
             state={state}
             addToLibrary={addToLibrary}
