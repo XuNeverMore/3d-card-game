@@ -1154,3 +1154,106 @@ body.recording { background: #000; }
 }
 .library-empty { font-size: 12px; color: var(--text-faint); text-align: center; padding: 16px; }
 
+
+/* ============================================================
+ * 舞台模拟器左侧菜单：tab 分类 + 卡牌库/舞台两栏 + 缩放预设
+ * ============================================================ */
+
+/* 功能分类 tab */
+.sim-tabs {
+  display: flex; gap: 6px; overflow-x: auto;
+  padding: 8px 12px; border-bottom: 1px solid var(--line-soft);
+  background: rgba(12, 10, 8, 0.6);
+}
+.sim-tab {
+  font-size: 12px; padding: 6px 10px; border-radius: 6px;
+  border: 1px solid transparent; background: rgba(255,255,255,0.04);
+  color: var(--text-faint); cursor: pointer; white-space: nowrap;
+}
+.sim-tab:hover { background: rgba(255,255,255,0.08); color: var(--text); }
+.sim-tab.on {
+  background: var(--panel-3); color: var(--accent);
+  border-color: var(--line); box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* 缩放预设行 */
+.sim-scale-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; border-bottom: 1px solid var(--line-soft);
+  background: rgba(12, 10, 8, 0.4);
+}
+.sim-scale-label { font-size: 11.5px; color: var(--text-faint); }
+.sim-scale-btn {
+  font-size: 11.5px; padding: 5px 9px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--panel);
+  color: var(--text-faint); cursor: pointer;
+}
+.sim-scale-btn:hover { border-color: var(--line); color: var(--text); }
+.sim-scale-btn.on {
+  background: var(--accent); color: #000; border-color: var(--accent);
+  font-weight: 700;
+}
+
+/* 卡牌两栏布局 */
+.sim-card-columns {
+  display: flex; gap: 10px; padding: 10px 12px;
+}
+.sim-card-panel { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.sim-panel-title {
+  font-size: 11.5px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+  color: var(--text-faint); padding-bottom: 4px; border-bottom: 1px solid var(--line-soft);
+}
+
+/* 菜单卡牌库小图网格 */
+.sim-library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 8px; flex: 1; overflow-y: auto; min-height: 220px;
+}
+.sim-library-card {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 7px; border-radius: 8px; border: 1px solid transparent;
+  background: var(--panel-2); cursor: pointer; transition: all .15s;
+}
+.sim-library-card:hover { border-color: var(--line); background: var(--panel-3); }
+.sim-library-card-thumb {
+  width: 100%; height: 100px; border-radius: 4px; overflow: hidden;
+  background: var(--panel-3); display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line); cursor: grab;
+}
+.sim-library-card-thumb:active { cursor: grabbing; }
+.sim-library-card-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sim-library-card-name {
+  font-size: 11px; color: var(--text); overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; line-height: 1.35;
+}
+
+/* 舞台上的卡牌列表 */
+.sim-card-list {
+  display: flex; flex-direction: column; gap: 7px; flex: 1; overflow-y: auto; min-height: 220px;
+}
+.sim-card-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 9px; border-radius: 8px; border: 1px solid transparent;
+  background: var(--panel-2); cursor: pointer; transition: all .15s;
+}
+.sim-card-item:hover { border-color: var(--line); background: var(--panel-3); }
+.sim-card-item.sel { border-color: var(--accent); background: var(--panel-3); }
+.sim-card-item-thumb {
+  width: 44px; height: 60px; border-radius: 4px; overflow: hidden;
+  background: var(--panel-3); display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line); flex-shrink: 0;
+}
+.sim-card-item-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sim-card-item-name {
+  font-size: 11.5px; color: var(--text); min-width: 78px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sim-card-item-pos {
+  font-size: 10.5px; color: var(--text-faint); margin-left: auto;
+}
+.sim-empty { font-size: 12px; color: var(--text-faint); text-align: center; padding: 16px; }
+
+/* 库/舞台切换时保持面板不跳动 */
+.sim-section-cards { min-height: 300px; }
+

@@ -6,13 +6,14 @@
  *   <Simulator initialState={{ env: { timeOfDay: 'night' } }} />
  *
  * 特性：
- *   · 从牌库导入卡牌，在 3D 舞台上预览（卡牌边缘荧光、材质、圆角）
+ *   · 从牌库导入卡牌到菜单（左侧面板），以小图展示；可拖入舞台，也可从舞台移除
  *   · 舞台环境：地形（平原/山岭/江岸/海面/沙海/城池）、天气、白天黑夜、调色板
  *   · 舞台贴图：更换背景贴图，支持混合强度
  *   · 运镜：相机位置、注视点、视场角、轨道控制（鼠标拖拽旋转、滚轮缩放）
  *   · 特效：雨/雪/雾/火焰/余烬/烟/沙尘/落叶/光尘/闪电/战旗
  *   · 文字：在舞台上添加任意文字，可调字体/颜色/大小/位置/透明度
  *   · 元素位移：选中卡牌后可调整 X/Y/Z 位置、缩放、旋转、不透明度
+ *   · 缩放预设：预设几个卡牌在舞台中的大小，统一修改缩放
  *   · 左侧控制面板可关闭；顶部提供返回首页入口
  *
  * 本组件完全独立于「项目/时间轴」体系，只依赖 React + @react-three/fiber，
@@ -55,14 +56,25 @@ export function Simulator({
     removeCard,
     setCard,
     selectCard,
+    // 菜单卡牌库
+    addToLibrary: addToLibraryAction,
+    dragToStage: dragToStageAction,
+    removeFromStage: removeFromStageAction,
+    setScalePreset: setScalePresetAction,
+    applyScalePreset: applyScalePresetAction,
+    // 环境
     setEnv,
+    // 相机
     setCamera,
+    // 文字
     addText,
     removeText,
     setText,
+    // 特效
     addEffect,
     removeEffect,
     setEffect,
+    // 播放
     setPlaying,
     setSpeed,
     reset,
@@ -72,6 +84,7 @@ export function Simulator({
   const [importingFromLibrary, setImportingFromLibrary] = useState(false);
   const [libraryDecks, setLibraryDecks] = useState<{ deckId: string; deckTitle: string; card: Card }[]>([]);
   const [libraryError, setLibraryError] = useState<string | null>(null);
+  const [dragCardId, setDragCardId] = useState<string | null>(null);
 
   const canvasWrapRef = useRef<HTMLDivElement>(null);
   const bgTextureRef = useRef<THREE.Texture | null>(null);
@@ -106,7 +119,7 @@ export function Simulator({
     };
   }, [state.env.stageTexture]);
 
-  /* ---------- 从牌库导入卡牌 ---------- */
+  /* ---------- 从牌库导入卡牌（入菜单，不直接上舞台） ---------- */
   const loadLibrary = useCallback(async () => {
     setImportingFromLibrary(true);
     setLibraryError(null);
@@ -126,10 +139,37 @@ export function Simulator({
     }
   }, []);
 
-  const importFromLibrary = useCallback((card: Card) => {
-    addCard(card);
+  const addToLibrary = useCallback((card: Card) => {
+    addToLibraryAction(card);
     setLibraryDecks([]);
-  }, [addCard]);
+  }, [addToLibraryAction]);
+
+  const dragToStage = useCallback((cardId: string) => {
+    dragToStageAction(cardId);
+    setDragCardId(null);
+  }, [dragToStageAction]);
+
+  const removeFromStage = useCallback((id: string) => {
+    removeFromStageAction(id);
+  }, [removeFromStageAction]);
+
+  const setScalePreset = useCallback((value: number) => {
+    setScalePresetAction(value);
+  }, [setScalePresetAction]);
+
+  const applyScalePreset = useCallback(() => {
+    applyScalePresetAction();
+  }, [applyScalePresetAction]);
+
+  /* ---------- 舞台画布拖入：把拖拽中的卡牌加到舞台 ---------- */
+  const handleCanvasDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    const id = e.dataTransfer.getData('text/plain') || dragCardId;
+    if (id) {
+      dragToStage(id);
+      setDragCardId(null);
+    }
+  }, [dragCardId, dragToStage]);
 
   return (
     <div
@@ -165,6 +205,8 @@ export function Simulator({
       <div
         ref={canvasWrapRef}
         className="simulator-canvas-wrap"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={handleCanvasDrop}
         style={{
           position: 'relative',
           width: '100%',
@@ -239,7 +281,12 @@ export function Simulator({
         <div className="simulator-controls-wrap">
           <SimulatorControls
             state={state}
-            importFromLibrary={importFromLibrary}
+            addToLibrary={addToLibrary}
+            dragToStage={dragToStage}
+            removeFromStage={removeFromStage}
+            setScalePreset={setScalePreset}
+            applyScalePreset={applyScalePreset}
+            setDragCardId={setDragCardId}
             loadLibrary={loadLibrary}
             importingFromLibrary={importingFromLibrary}
             libraryDecks={libraryDecks}

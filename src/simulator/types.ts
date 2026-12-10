@@ -104,7 +104,10 @@ export interface SimEffect {
 /* --------------------------------- 模拟器完整状态 --------------------------------- */
 
 export interface SimulatorState {
+  /** 舞台上的卡牌 */
   cards: SimCard[];
+  /** 菜单中的卡牌库（已从牌库导入，尚未拖入舞台） */
+  libraryCards: SimCard[];
   env: SimStageEnv;
   camera: SimCamera;
   texts: SimText[];
@@ -117,12 +120,15 @@ export interface SimulatorState {
   selectedCardId: string | null;
   /** 是否显示控制面板 */
   showControls: boolean;
+  /** 当前卡牌缩放预设值（拖入舞台/统一缩放时使用） */
+  scalePreset: number;
 }
 
 /* --------------------------------- 默认值 --------------------------------- */
 
 export const DEFAULT_SIM_STATE: SimulatorState = {
   cards: [],
+  libraryCards: [],
   env: {
     terrain: 'plain',
     weather: 'clear',
@@ -143,6 +149,7 @@ export const DEFAULT_SIM_STATE: SimulatorState = {
   speed: 1,
   selectedCardId: null,
   showControls: true,
+  scalePreset: 1,
 };
 
 /* --------------------------------- 事件类型 --------------------------------- */
@@ -152,6 +159,10 @@ export type SimulatorAction =
   | { type: 'REMOVE_CARD'; id: string }
   | { type: 'SET_CARD'; id: string; patch: Partial<Omit<SimCard, 'id' | 'card' | 'selected'>> }
   | { type: 'SELECT_CARD'; id: string | null }
+  | { type: 'ADD_TO_LIBRARY'; card: SimCard }
+  | { type: 'DRAG_TO_STAGE'; cardId: string }
+  | { type: 'REMOVE_FROM_STAGE'; id: string }
+  | { type: 'SET_SCALE_PRESET'; value: number }
   | { type: 'SET_ENV'; patch: Partial<SimStageEnv> }
   | { type: 'SET_CAMERA'; patch: Partial<SimCamera> }
   | { type: 'ADD_TEXT'; text: SimText }

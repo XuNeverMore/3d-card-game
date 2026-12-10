@@ -3,6 +3,13 @@
  *
  * 完全由外部（Simulator）传入 state 与 actions 驱动，不自行维护状态。
  * 可独立替换或定制：只需提供同形状的 state/actions 即可。
+ *
+ * 左侧菜单按功能分类，每类用 tab 切换展示：
+ *   - 卡牌：从牌库导入 → 菜单小图 → 拖入舞台 / 从舞台移除；缩放预设统一修改
+ *   - 环境：地形、天气、白天黑夜、调色板、舞台贴图
+ *   - 运镜：相机位移/注视点/FOV、轨道控制、播放速度
+ *   - 特效：天气/战场粒子特效
+ *   - 文字：舞台文字元素
  */
 
 import { useCallback, useState } from 'react';
@@ -51,10 +58,38 @@ const chip = (id: string, label: string, active: boolean, onClick: () => void) =
   </button>
 );
 
+type SimTab = 'cards' | 'env' | 'camera' | 'fx' | 'text';
+
+const TABS: { id: SimTab; label: string }[] = [
+  { id: 'cards', label: '卡牌' },
+  { id: 'env', label: '环境' },
+  { id: 'camera', label: '运镜' },
+  { id: 'fx', label: '特效' },
+  { id: 'text', label: '文字' },
+];
+
+// 缩放预设：供“统一修改卡牌在舞台中缩放的大小”
+const SCALE_PRESETS: { label: string; value: number }[] = [
+  { label: '小 0.6', value: 0.6 },
+  { label: '中 1.0', value: 1 },
+  { label: '大 1.5', value: 1.5 },
+  { label: '特大 2.0', value: 2 },
+];
+
 type SimulatorControlsProps = {
   state: SimulatorState;
-  /** 从牌库导入：选中某张卡牌后调用 */
-  importFromLibrary: (card: Card) => void;
+  /** 从牌库导入：选中某张卡牌后加入菜单卡牌库（不直接上舞台） */
+  addToLibrary: (card: Card) => void;
+  /** 从菜单卡牌库拖入舞台（应用当前缩放预设） */
+  dragToStage: (cardId: string) => void;
+  /** 从舞台移除卡牌 */
+  removeFromStage: (id: string) => void;
+  /** 设置缩放预设值 */
+  setScalePreset: (value: number) => void;
+  /** 将当前缩放预设应用到所有舞台卡牌 */
+  applyScalePreset: () => void;
+  /** 设置拖拽中的卡牌 id（供舞台画布 drop 读取） */
+  setDragCardId: (id: string | null) => void;
   /** 加载牌库列表 */
   loadLibrary: () => void;
   /** 牌库加载中标志 */
@@ -83,7 +118,13 @@ type SimulatorControlsProps = {
   reset: () => void;
 };
 
-export function SimulatorControls({ state, importFromLibrary, loadLibrary, importingFromLibrary, libraryDecks, libraryError, onCardClick, onCardDoubleClick, ...rest }: SimulatorControlsProps) {
+export function SimulatorControls({
+  state,
+  addToLibrary, dragToStage, removeFromStage, setScalePreset, applyScalePreset, setDragCardId,
+  loadLibrary, importingFromLibrary, libraryDecks, libraryError,
+  onCardClick, onCardDoubleClick,
+  ...rest
+}: SimulatorControlsProps) {
   const {
     addCard, removeCard, setCard, selectCard,
     setEnv, setCamera, addText, removeText, setText,
@@ -91,45 +132,11 @@ export function SimulatorControls({ state, importFromLibrary, loadLibrary, impor
     setPlaying, setSpeed, reset,
   } = rest;
 
-  const [importingImage, setImportingImage] = useState(false);
-  const [libraryOpen, setLibraryOpen] = useState(false);
-
-  const handleImportImage = useCallback(async (file: File) => {
-    if (!file.type.startsWith('image/')) return;
-    setImportingImage(true);
-    try {
-      const url = URL.createObjectURL(file);
-      const card: Card = {
-        id: `import-${Date.now()}`,
-        kind: 'person',
-        name: file.name.replace(/\.[^/.]+$/, ''),
-        portrait: url,
-        summary: '导入的卡牌',
-        details: '',
-        stats: [],
-        tags: [],
-      };
-      addCard(card);
-      selectCard(card.id);
-      URL.revokeObjectURL(url);
-    } finally {
-      setImportingImage(false);
-    }
-  }, [addCard, selectCard]);
-
-  const handleDrop = useCallback(async (e: React.DragEvent) => {
-    e.preventDefault();
-    const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
-    if (files.length) await handleImportImage(files[0]);
-  }, [handleImportImage]);
-
-  const removeSelectedCard = useCallback(() => {
-    if (state.selectedCardId) removeCard(state.selectedCardId);
-  }, [state.selectedCardId, removeCard]);
+  const [tab, setTab] = useState<SimTab>('cards');
 
   const selectedCard = state.cards.find((c) => c.id === state.selectedCardId);
 
-  // 牌库按类型分组展示
+  // 牌库按类型分组展示（用于“从牌库导入”到菜单）
   const decksById = new Map<string, { deckId: string; deckTitle: string; cards: Card[] }>();
   for (const item of libraryDecks) {
     let g = decksById.get(item.deckId);
@@ -137,11 +144,38 @@ export function SimulatorControls({ state, importFromLibrary, loadLibrary, impor
     g.cards.push(item.card);
   }
 
+  /* ==================== 卡牌 tab 内容 ==================== */
+
+  const handleAddFromLibrary = useCallback((c: Card) => {
+    addToLibrary(c);
+  }, [addToLibrary]);
+
+  const handleDragToStage = useCallback((c: SimCard) => {
+    dragToStage(c.id);
+  }, [dragToStage]);
+
+  const handleRemoveFromStage = useCallback((id: string) => {
+    removeFromStage(id);
+  }, [removeFromStage]);
+
+  const handleRemoveSelectedCard = useCallback(() => {
+    if (state.selectedCardId) removeFromStage(state.selectedCardId);
+  }, [state.selectedCardId, removeFromStage]);
+
+  const libraryCards = state.libraryCards;
+  const stageCards = state.cards;
+
+  /* ==================== 环境 tab 内容 ==================== */
+
+  /* ==================== 运镜 tab 内容 ==================== */
+
+  /* ==================== 特效 tab 内容 ==================== */
+
+  /* ==================== 文字 tab 内容 ==================== */
+
   return (
     <div
       className="sim-controls"
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={handleDrop}
     >
       <div className="sim-controls-header">
         <h2 className="sim-controls-title">舞台模拟器</h2>
@@ -155,106 +189,144 @@ export function SimulatorControls({ state, importFromLibrary, loadLibrary, impor
         <button className="btn small danger" onClick={reset} title="重置">重置</button>
       </div>
 
-      {/* 卡牌导入：从牌库导入 / 导入本地图片 */}
-      <section className="sim-section">
-        <div className="sim-section-head">卡牌</div>
-        <div className="sim-dropzone" onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
-            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-dim)' }}>
-              从牌库选一张卡牌加入舞台，或拖拽本地图片直接导入
-            </p>
+      {/* 功能分类 tab */}
+      <div className="sim-tabs">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            className={`sim-tab ${tab === t.id ? 'on' : ''}`}
+            onClick={() => setTab(t.id)}
+            title={t.label}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* ===== 卡牌：菜单库 + 舞台列表 ===== */}
+      {tab === 'cards' && (
+        <section className="sim-section sim-section-cards">
+          <div className="sim-section-head">卡牌 · 从牌库导入</div>
+
+          {/* 缩放预设：统一修改卡牌在舞台中缩放的大小 */}
+          <div className="sim-scale-row">
+            <span className="sim-scale-label">缩放预设：</span>
+            {SCALE_PRESETS.map((p) => (
+              <button
+                key={p.value}
+                className={`sim-scale-btn ${Math.abs(state.scalePreset - p.value) < 1e-4 ? 'on' : ''}`}
+                onClick={() => setScalePreset(p.value)}
+                title={p.label}
+              >
+                {p.label}
+              </button>
+            ))}
             <button
               className="btn small"
-              onClick={() => { setLibraryOpen(true); void loadLibrary(); }}
-              disabled={importingFromLibrary}
+              onClick={applyScalePreset}
+              title="将当前预设应用到所有舞台卡牌"
             >
-              {importingFromLibrary ? '加载牌库中…' : '从牌库导入'}
-            </button>
-            <input
-              type="file"
-              accept="image/*"
-              multiple
-              hidden
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void handleImportImage(f);
-              }}
-            />
-            <button
-              className="btn small"
-              onClick={() => (document.querySelector('input[type=file]') as HTMLInputElement)?.click()}
-              disabled={importingImage}
-            >
-              {importingImage ? '导入中…' : '导入本地图片'}
-            </button>
-            <button
-              className="btn small danger"
-              onClick={removeSelectedCard}
-              disabled={!state.selectedCardId}
-            >
-              移除选中卡牌
+              统一缩放
             </button>
           </div>
-        </div>
 
-        {/* 牌库选择弹层 */}
-        {libraryOpen && (
-          <div className="library-picker">
-            <div className="library-picker-header">
-              <span>选择牌库卡牌</span>
-              <button className="btn small ghost" onClick={() => setLibraryOpen(false)}>关闭</button>
-            </div>
-            {libraryError && <div className="library-error">{libraryError}</div>}
-            <div className="library-deck-list">
-              {Array.from(decksById.values()).map((g) => (
-                <div key={g.deckId} className="library-deck-group">
-                  <div className="library-deck-title">{g.deckTitle}</div>
-                  <div className="library-card-grid">
-                    {g.cards.map((c) => (
-                      <div
-                        key={c.id}
-                        className="library-card-item"
-                        onClick={() => { importFromLibrary(c); setLibraryOpen(false); }}
-                        title={c.name}
-                      >
-                        <div className="library-card-item-thumb">
-                          {c.portrait ? (
-                            <img src={c.portrait} alt={c.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                          ) : (
-                            <span style={{ fontSize: 24, color: 'var(--gold)' }}>〓</span>
-                          )}
-                        </div>
-                        <div className="library-card-item-name">{c.name}</div>
-                      </div>
-                    ))}
+          <div className="sim-card-columns">
+            {/* 左：菜单卡牌库（小图，可拖入舞台） */}
+            <div className="sim-card-panel">
+              <div className="sim-panel-title">牌库卡牌（拖入舞台）</div>
+              <div className="sim-library-grid">
+                {libraryCards.map((c) => (
+                  <div
+                    key={c.id}
+                    className="sim-library-card"
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('text/plain', c.id);
+                      setDragCardId(c.id);
+                    }}
+                    onDragEnd={() => setDragCardId(null)}
+                    onClick={() => handleDragToStage(c)}
+                    title={c.card.name}
+                  >
+                    <div className="sim-library-card-thumb">
+                      {c.card.portrait ? (
+                        <img
+                          src={c.card.portrait}
+                          alt={c.card.name}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      ) : (
+                        <span style={{ fontSize: 26, color: 'var(--gold)' }}>〓</span>
+                      )}
+                    </div>
+                    <div className="sim-library-card-name">{c.card.name}</div>
                   </div>
-                </div>
-              ))}
-              {decksById.size === 0 && <div className="library-empty">牌库暂无卡牌</div>}
+                ))}
+                {libraryCards.length === 0 && (
+                  <div className="sim-empty">菜单暂无卡牌，点击下方“从牌库导入”添加</div>
+                )}
+              </div>
+              <button
+                className="btn small"
+                onClick={() => { void loadLibrary(); }}
+                disabled={importingFromLibrary}
+              >
+                {importingFromLibrary ? '加载牌库中…' : '从牌库导入'}
+              </button>
+              {libraryError && <div className="library-error">{libraryError}</div>}
+            </div>
+
+            {/* 右：舞台上的卡牌（可移除、调缩放） */}
+            <div className="sim-card-panel">
+              <div className="sim-panel-title">舞台上的卡牌</div>
+              <div className="sim-card-list">
+                {stageCards.map((c) => (
+                  <div
+                    key={c.id}
+                    className={`sim-card-item ${state.selectedCardId === c.id ? 'sel' : ''}`}
+                    onClick={() => selectCard(c.id)}
+                    title={c.card.name}
+                  >
+                    <div className="sim-card-item-thumb">
+                      {c.card.portrait ? (
+                        <img
+                          src={c.card.portrait}
+                          alt={c.card.name}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      ) : (
+                        <span style={{ fontSize: 20, color: 'var(--gold)' }}>〓</span>
+                      )}
+                    </div>
+                    <div className="sim-card-item-name">{c.card.name}</div>
+                    <div className="sim-card-item-pos">
+                      s:{c.s.toFixed(2)} z:{c.z.toFixed(1)}
+                    </div>
+                    <button
+                      className="btn small danger"
+                      onClick={() => handleRemoveFromStage(c.id)}
+                      title="从舞台移除"
+                    >
+                      移除
+                    </button>
+                  </div>
+                ))}
+                {stageCards.length === 0 && <div className="sim-empty">舞台暂无卡牌，从左侧菜单拖入一张</div>}
+              </div>
+              <button
+                className="btn small danger"
+                onClick={handleRemoveSelectedCard}
+                disabled={!state.selectedCardId}
+              >
+                移除选中卡牌
+              </button>
             </div>
           </div>
-        )}
-
-        <div className="sim-card-list">
-          {state.cards.map((c) => (
-            <div
-              key={c.id}
-              className={`sim-card-item ${state.selectedCardId === c.id ? 'sel' : ''}`}
-              onClick={() => selectCard(c.id)}
-              title={c.card.name}
-            >
-              <div className="sim-card-item-name">{c.card.name}</div>
-              <div className="sim-card-item-pos">
-                x:{c.x.toFixed(1)} z:{c.z.toFixed(1)} s:{c.s.toFixed(2)}
-              </div>
-            </div>
-          ))}
-          {state.cards.length === 0 && <div className="sim-empty">暂无卡牌，从牌库导入一张开始</div>}
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* 选中卡牌的位移编辑 */}
-      {selectedCard && (
+      {selectedCard && tab === 'cards' && (
         <section className="sim-section">
           <div className="sim-section-head">选中卡牌 · 位移</div>
           <div className="sim-grid-2">
@@ -354,283 +426,292 @@ export function SimulatorControls({ state, importFromLibrary, loadLibrary, impor
         </section>
       )}
 
-      {/* 舞台环境 */}
-      <section className="sim-section">
-        <div className="sim-section-head">舞台环境</div>
-        <div className="sim-chip-row">
-          {TERRAINS.map((t) => chip(t.id, t.label, state.env.terrain === t.id, () => setEnv({ terrain: t.id })))}
-        </div>
-        <div className="sim-chip-row">
-          {WEATHERS.map((w) => chip(w.id, w.label, state.env.weather === w.id, () => setEnv({ weather: w.id })))}
-        </div>
-        <div className="sim-chip-row">
-          {TIMES.map((t) => chip(t.id, t.label, state.env.timeOfDay === t.id, () => setEnv({ timeOfDay: t.id })))}
-        </div>
-        <div className="sim-chip-row">
-          {PALLETTES.map((pa) => chip(pa.id, pa.label, state.env.palette === pa.id, () => setEnv({ palette: pa.id })))}
-        </div>
-        <div className="sim-field">
-          <label>舞台贴图 URL / Data URI</label>
-          <input
-            type="text"
-            placeholder="https://example.com/stage-bg.jpg 或 data:image/png;base64,..."
-            value={state.env.stageTexture ?? ''}
-            onChange={(e) => setEnv({ stageTexture: e.target.value || undefined })}
-          />
-        </div>
-        <div className="sim-field">
-          <label>本地图片</label>
-          <input
-            type="file"
-            accept="image/*"
-            hidden
-          />
-          {state.env.stageTexture && (
-            <button
-              className="btn small danger"
-              onClick={() => setEnv({ stageTexture: undefined })}
-              title="清除舞台贴图"
-            >
-              清除
-            </button>
-          )}
-        </div>
-        <div className="sim-field">
-          <label>贴图混合强度</label>
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            value={state.env.stageTextureMix}
-            onChange={(e) => setEnv({ stageTextureMix: Number(e.target.value) })}
-          />
-        </div>
-      </section>
-
-      {/* 相机运镜 */}
-      <section className="sim-section">
-        <div className="sim-section-head">运镜 / 相机</div>
-        <div className="sim-grid-2">
-          <div className="sim-field">
-            <label>相机 X</label>
-            <input
-              type="number" step="0.1"
-              value={state.camera.px}
-              onChange={(e) => setCamera({ px: Number(e.target.value) || 0 })}
-            />
+      {/* ===== 环境 ===== */}
+      {tab === 'env' && (
+        <section className="sim-section">
+          <div className="sim-section-head">舞台环境</div>
+          <div className="sim-chip-row">
+            {TERRAINS.map((t) => chip(t.id, t.label, state.env.terrain === t.id, () => setEnv({ terrain: t.id })))}
+          </div>
+          <div className="sim-chip-row">
+            {WEATHERS.map((w) => chip(w.id, w.label, state.env.weather === w.id, () => setEnv({ weather: w.id })))}
+          </div>
+          <div className="sim-chip-row">
+            {TIMES.map((t) => chip(t.id, t.label, state.env.timeOfDay === t.id, () => setEnv({ timeOfDay: t.id })))}
+          </div>
+          <div className="sim-chip-row">
+            {PALLETTES.map((pa) => chip(pa.id, pa.label, state.env.palette === pa.id, () => setEnv({ palette: pa.id })))}
           </div>
           <div className="sim-field">
-            <label>相机 Y</label>
-            <input
-              type="number" step="0.1"
-              value={state.camera.py}
-              onChange={(e) => setCamera({ py: Number(e.target.value) || 0 })}
-            />
-          </div>
-          <div className="sim-field">
-            <label>相机 Z</label>
-            <input
-              type="number" step="0.1"
-              value={state.camera.pz}
-              onChange={(e) => setCamera({ pz: Number(e.target.value) || 0 })}
-            />
-          </div>
-          <div className="sim-field">
-            <label>注视 X</label>
-            <input
-              type="number" step="0.1"
-              value={state.camera.tx}
-              onChange={(e) => setCamera({ tx: Number(e.target.value) || 0 })}
-            />
-          </div>
-          <div className="sim-field">
-            <label>注视 Y</label>
-            <input
-              type="number" step="0.1"
-              value={state.camera.ty}
-              onChange={(e) => setCamera({ ty: Number(e.target.value) || 0 })}
-            />
-          </div>
-          <div className="sim-field">
-            <label>注视 Z</label>
-            <input
-              type="number" step="0.1"
-              value={state.camera.tz}
-              onChange={(e) => setCamera({ tz: Number(e.target.value) || 0 })}
-            />
-          </div>
-          <div className="sim-field">
-            <label>视场角 FOV</label>
-            <input
-              type="number" step="1"
-              value={state.camera.fov}
-              onChange={(e) => setCamera({ fov: Number(e.target.value) || 34 })}
-            />
-          </div>
-          <div className="sim-field">
-            <label>播放速度</label>
-            <input
-              type="range" min="0" max="3" step="0.1"
-              value={state.speed}
-              onChange={(e) => setSpeed(Number(e.target.value))}
-            />
-          </div>
-          <label className="sim-checkbox-label">
-            <input
-              type="checkbox"
-              checked={state.camera.orbit}
-              onChange={(e) => setCamera({ orbit: e.target.checked })}
-            />
-            启用轨道控制（鼠标左键旋转 / 右键平移 / 滚轮缩放）
-          </label>
-        </div>
-      </section>
-
-      {/* 特效预览 */}
-      <section className="sim-section">
-        <div className="sim-section-head">特效预览</div>
-        <div className="sim-chip-row">
-          {EFFECTS.map((ef) => {
-            const existing = state.effects.find((e) => e.effect === ef.id && e.visible);
-            return chip(ef.id, ef.label, !!existing, () => {
-              if (existing) {
-                setEffect(existing.id, { visible: false });
-              } else {
-                addEffect({ effect: ef.id, strength: 0.7, visible: true });
-              }
-            });
-          })}
-        </div>
-        {state.effects.filter((e) => e.visible).map((e) => (
-          <div key={e.id} className="sim-effect-item">
-            <span>{EFFECTS.find((x) => x.id === e.effect)?.label ?? e.effect}</span>
-            <input
-              type="range" min="0" max="1" step="0.05"
-              value={e.strength}
-              onChange={(ev) => setEffect(e.id, { strength: Number(ev.target.value) })}
-            />
-            <button className="btn small danger" onClick={() => removeEffect(e.id)}>×</button>
-          </div>
-        ))}
-      </section>
-
-      {/* 文字元素 */}
-      <section className="sim-section">
-        <div className="sim-section-head">文字元素</div>
-        <div className="sim-grid-2">
-          <div className="sim-field">
-            <label>文字内容</label>
+            <label>舞台贴图 URL / Data URI</label>
             <input
               type="text"
-              placeholder="输入舞台文字"
-              onChange={(e) => {
-                (window as any).__simPendingText = e.target.value;
-              }}
+              placeholder="https://example.com/stage-bg.jpg 或 data:image/png;base64,..."
+              value={state.env.stageTexture ?? ''}
+              onChange={(e) => setEnv({ stageTexture: e.target.value || undefined })}
             />
           </div>
           <div className="sim-field">
-            <label>X 位置(%)</label>
-            <input
-              type="number" step="1" min="0" max="100" value={50}
-              onChange={(e) => { (window as any).__simPendingX = Number(e.target.value) || 50; }}
-            />
+            <label className="sim-checkbox-label">
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+              />
+              {state.env.stageTexture && (
+                <button
+                  className="btn small danger"
+                  onClick={() => setEnv({ stageTexture: undefined })}
+                  title="清除舞台贴图"
+                >
+                  清除
+                </button>
+              )}
+            </label>
           </div>
           <div className="sim-field">
-            <label>Y 位置(%)</label>
+            <label>贴图混合强度</label>
             <input
-              type="number" step="1" min="0" max="100" value={50}
-              onChange={(e) => { (window as any).__simPendingY = Number(e.target.value) || 50; }}
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={state.env.stageTextureMix}
+              onChange={(e) => setEnv({ stageTextureMix: Number(e.target.value) })}
             />
           </div>
-          <div className="sim-field">
-            <label>字体大小(px)</label>
-            <input
-              type="number" step="1" value="32"
-              onChange={(e) => { (window as any).__simPendingSize = Number(e.target.value) || 32; }}
-            />
+        </section>
+      )}
+
+      {/* ===== 运镜 / 相机 ===== */}
+      {tab === 'camera' && (
+        <section className="sim-section">
+          <div className="sim-section-head">运镜 / 相机</div>
+          <div className="sim-grid-2">
+            <div className="sim-field">
+              <label>相机 X</label>
+              <input
+                type="number" step="0.1"
+                value={state.camera.px}
+                onChange={(e) => setCamera({ px: Number(e.target.value) || 0 })}
+              />
+            </div>
+            <div className="sim-field">
+              <label>相机 Y</label>
+              <input
+                type="number" step="0.1"
+                value={state.camera.py}
+                onChange={(e) => setCamera({ py: Number(e.target.value) || 0 })}
+              />
+            </div>
+            <div className="sim-field">
+              <label>相机 Z</label>
+              <input
+                type="number" step="0.1"
+                value={state.camera.pz}
+                onChange={(e) => setCamera({ pz: Number(e.target.value) || 0 })}
+              />
+            </div>
+            <div className="sim-field">
+              <label>注视 X</label>
+              <input
+                type="number" step="0.1"
+                value={state.camera.tx}
+                onChange={(e) => setCamera({ tx: Number(e.target.value) || 0 })}
+              />
+            </div>
+            <div className="sim-field">
+              <label>注视 Y</label>
+              <input
+                type="number" step="0.1"
+                value={state.camera.ty}
+                onChange={(e) => setCamera({ ty: Number(e.target.value) || 0 })}
+              />
+            </div>
+            <div className="sim-field">
+              <label>注视 Z</label>
+              <input
+                type="number" step="0.1"
+                value={state.camera.tz}
+                onChange={(e) => setCamera({ tz: Number(e.target.value) || 0 })}
+              />
+            </div>
+            <div className="sim-field">
+              <label>视场角 FOV</label>
+              <input
+                type="number" step="1"
+                value={state.camera.fov}
+                onChange={(e) => setCamera({ fov: Number(e.target.value) || 34 })}
+              />
+            </div>
+            <div className="sim-field">
+              <label>播放速度</label>
+              <input
+                type="range" min="0" max="3" step="0.1"
+                value={state.speed}
+                onChange={(e) => setSpeed(Number(e.target.value))}
+              />
+            </div>
+            <label className="sim-checkbox-label">
+              <input
+                type="checkbox"
+                checked={state.camera.orbit}
+                onChange={(e) => setCamera({ orbit: e.target.checked })}
+              />
+              启用轨道控制（鼠标左键旋转 / 右键平移 / 滚轮缩放）
+            </label>
           </div>
-          <div className="sim-field">
-            <label>文字颜色</label>
-            <input
-              type="color" value="#efe6d6"
-              onChange={(e) => { (window as any).__simPendingColor = e.target.value; }}
-            />
-          </div>
-          <button
-            className="btn small primary"
-            onClick={() => {
-              const txt = (window as any).__simPendingText || '新文字';
-              if (!txt) return;
-              addText({
-                text: txt,
-                x: ((window as any).__simPendingX ?? 50) / 100,
-                y: ((window as any).__simPendingY ?? 50) / 100,
-                fontSize: (window as any).__simPendingSize ?? 32,
-                color: (window as any).__simPendingColor ?? '#efe6d6',
-                fontFamily: 'Noto Serif SC, serif',
-                fontWeight: 'normal',
-                align: 'center',
-                opacity: 1,
-                visible: true,
+        </section>
+      )}
+
+      {/* ===== 特效预览 ===== */}
+      {tab === 'fx' && (
+        <section className="sim-section">
+          <div className="sim-section-head">特效预览</div>
+          <div className="sim-chip-row">
+            {EFFECTS.map((ef) => {
+              const existing = state.effects.find((e) => e.effect === ef.id && e.visible);
+              return chip(ef.id, ef.label, !!existing, () => {
+                if (existing) {
+                  setEffect(existing.id, { visible: false });
+                } else {
+                  addEffect({ effect: ef.id, strength: 0.7, visible: true });
+                }
               });
-            }}
-          >
-            添加文字
-          </button>
-        </div>
-        <div className="sim-text-list">
-          {state.texts.map((t) => (
-            <div key={t.id} className="sim-text-item">
-              <div className="sim-text-item-preview" style={{
-                fontSize: t.fontSize,
-                color: t.color,
-                opacity: t.opacity,
-                fontWeight: t.fontWeight,
-                background: 'rgba(0,0,0,0.35)',
-                padding: '4px 8px',
-                borderRadius: 4,
-                display: 'inline-block',
-                maxWidth: '180px',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}>
-                {t.text}
-              </div>
-              <div className="sim-text-item-ctrl">
-                <input
-                  type="number" step="1" value={t.fontSize}
-                  onChange={(e) => setText(t.id, { fontSize: Number(e.target.value) || 32 })}
-                  title="字号"
-                />
-                <input
-                  type="color" value={t.color}
-                  onChange={(e) => setText(t.id, { color: e.target.value })}
-                  title="颜色"
-                />
-                <input
-                  type="number" step="0.01" min="0" max="1" value={t.opacity}
-                  onChange={(e) => setText(t.id, { opacity: Number(e.target.value) })}
-                  title="不透明度"
-                />
-                <input
-                  type="number" step="1" min="0" max="100" value={Math.round(t.x * 100)}
-                  onChange={(e) => setText(t.id, { x: Number(e.target.value) / 100 })}
-                  title="X 位置"
-                />
-                <input
-                  type="number" step="1" min="0" max="100" value={Math.round(t.y * 100)}
-                  onChange={(e) => setText(t.id, { y: Number(e.target.value) / 100 })}
-                  title="Y 位置"
-                />
-                <button className="btn small danger" onClick={() => removeText(t.id)}>×</button>
-              </div>
+            })}
+          </div>
+          {state.effects.filter((e) => e.visible).map((e) => (
+            <div key={e.id} className="sim-effect-item">
+              <span>{EFFECTS.find((x) => x.id === e.effect)?.label ?? e.effect}</span>
+              <input
+                type="range" min="0" max="1" step="0.05"
+                value={e.strength}
+                onChange={(ev) => setEffect(e.id, { strength: Number(ev.target.value) })}
+              />
+              <button className="btn small danger" onClick={() => removeEffect(e.id)}>×</button>
             </div>
           ))}
-          {state.texts.length === 0 && <div className="sim-empty">暂无文字</div>}
-        </div>
-      </section>
+        </section>
+      )}
+
+      {/* ===== 文字元素 ===== */}
+      {tab === 'text' && (
+        <section className="sim-section">
+          <div className="sim-section-head">文字元素</div>
+          <div className="sim-grid-2">
+            <div className="sim-field">
+              <label>文字内容</label>
+              <input
+                type="text"
+                placeholder="输入舞台文字"
+                onChange={(e) => {
+                  (window as any).__simPendingText = e.target.value;
+                }}
+              />
+            </div>
+            <div className="sim-field">
+              <label>X 位置(%)</label>
+              <input
+                type="number" step="1" min="0" max="100" value={50}
+                onChange={(e) => { (window as any).__simPendingX = Number(e.target.value) || 50; }}
+              />
+            </div>
+            <div className="sim-field">
+              <label>Y 位置(%)</label>
+              <input
+                type="number" step="1" min="0" max="100" value={50}
+                onChange={(e) => { (window as any).__simPendingY = Number(e.target.value) || 50; }}
+              />
+            </div>
+            <div className="sim-field">
+              <label>字体大小(px)</label>
+              <input
+                type="number" step="1" value="32"
+                onChange={(e) => { (window as any).__simPendingSize = Number(e.target.value) || 32; }}
+              />
+            </div>
+            <div className="sim-field">
+              <label>文字颜色</label>
+              <input
+                type="color" value="#efe6d6"
+                onChange={(e) => { (window as any).__simPendingColor = e.target.value; }}
+              />
+            </div>
+            <button
+              className="btn small primary"
+              onClick={() => {
+                const txt = (window as any).__simPendingText || '新文字';
+                if (!txt) return;
+                addText({
+                  text: txt,
+                  x: ((window as any).__simPendingX ?? 50) / 100,
+                  y: ((window as any).__simPendingY ?? 50) / 100,
+                  fontSize: (window as any).__simPendingSize ?? 32,
+                  color: (window as any).__simPendingColor ?? '#efe6d6',
+                  fontFamily: 'Noto Serif SC, serif',
+                  fontWeight: 'normal',
+                  align: 'center',
+                  opacity: 1,
+                  visible: true,
+                });
+              }}
+            >
+              添加文字
+            </button>
+          </div>
+          <div className="sim-text-list">
+            {state.texts.map((t) => (
+              <div key={t.id} className="sim-text-item">
+                <div className="sim-text-item-preview" style={{
+                  fontSize: t.fontSize,
+                  color: t.color,
+                  opacity: t.opacity,
+                  fontWeight: t.fontWeight,
+                  background: 'rgba(0,0,0,0.35)',
+                  padding: '4px 8px',
+                  borderRadius: 4,
+                  display: 'inline-block',
+                  maxWidth: '180px',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}>
+                  {t.text}
+                </div>
+                <div className="sim-text-item-ctrl">
+                  <input
+                    type="number" step="1" value={t.fontSize}
+                    onChange={(e) => setText(t.id, { fontSize: Number(e.target.value) || 32 })}
+                    title="字号"
+                  />
+                  <input
+                    type="color" value={t.color}
+                    onChange={(e) => setText(t.id, { color: e.target.value })}
+                    title="颜色"
+                  />
+                  <input
+                    type="number" step="0.01" min="0" max="1" value={t.opacity}
+                    onChange={(e) => setText(t.id, { opacity: Number(e.target.value) })}
+                    title="不透明度"
+                  />
+                  <input
+                    type="number" step="1" min="0" max="100" value={Math.round(t.x * 100)}
+                    onChange={(e) => setText(t.id, { x: Number(e.target.value) / 100 })}
+                    title="X 位置"
+                  />
+                  <input
+                    type="number" step="1" min="0" max="100" value={Math.round(t.y * 100)}
+                    onChange={(e) => setText(t.id, { y: Number(e.target.value) / 100 })}
+                    title="Y 位置"
+                  />
+                  <button className="btn small danger" onClick={() => removeText(t.id)}>×</button>
+                </div>
+              </div>
+            ))}
+            {state.texts.length === 0 && <div className="sim-empty">暂无文字</div>}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

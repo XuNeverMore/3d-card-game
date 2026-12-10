@@ -16,7 +16,7 @@ import { DEFAULT_SIM_STATE } from './types';
 let nextId = 0;
 function id() { return `sim-${++nextId}`; }
 
-function newCard(card: Card, overrides?: Partial<Omit<SimCard, 'id' | 'card' | 'selected'>>): SimCard {
+function newCard(card: Card, overrides?: Partial<Omit<SimCard, 'id' | 'card'>>): SimCard {
   return {
     id: id(),
     card,
@@ -53,6 +53,32 @@ export function simulatorReducer(state: SimulatorState, action: SimulatorAction)
         cards: state.cards.map((c) => ({ ...c, selected: c.id === action.id })),
         selectedCardId: action.id,
       };
+    /* ---------- 菜单卡牌库 ---------- */
+    case 'ADD_TO_LIBRARY':
+      return {
+        ...state,
+        libraryCards: [...state.libraryCards, action.card],
+      };
+    case 'DRAG_TO_STAGE': {
+      const src = state.libraryCards.find((c) => c.id === action.cardId);
+      if (!src) return state;
+      const onStage = newCard(src.card, { s: state.scalePreset, selected: true });
+      return {
+        ...state,
+        libraryCards: state.libraryCards.filter((c) => c.id !== action.cardId),
+        cards: [...state.cards, onStage],
+        selectedCardId: onStage.id,
+      };
+    }
+    case 'REMOVE_FROM_STAGE':
+      return {
+        ...state,
+        cards: state.cards.filter((c) => c.id !== action.id),
+        selectedCardId: state.selectedCardId === action.id ? null : state.selectedCardId,
+      };
+    case 'SET_SCALE_PRESET':
+      return { ...state, scalePreset: action.value };
+    /* ---------- 环境/相机/文字/特效/播放 ---------- */
     case 'SET_ENV':
       return { ...state, env: { ...state.env, ...action.patch } };
     case 'SET_CAMERA':
@@ -106,6 +132,30 @@ export function useSimulator(initial?: Partial<SimulatorState>) {
   }, []);
   const selectCard = useCallback((id: string | null) => dispatch({ type: 'SELECT_CARD', id }), []);
 
+  /* ---------- 菜单卡牌库 ---------- */
+  const addToLibrary = useCallback((card: Card) => {
+    const c = newCard(card);
+    dispatch({ type: 'ADD_TO_LIBRARY', card: c });
+    return c.id;
+  }, []);
+
+  const dragToStage = useCallback((cardId: string) => {
+    dispatch({ type: 'DRAG_TO_STAGE', cardId });
+  }, []);
+
+  const removeFromStage = useCallback((id: string) => dispatch({ type: 'REMOVE_FROM_STAGE', id }), []);
+
+  const setScalePreset = useCallback((value: number) => dispatch({ type: 'SET_SCALE_PRESET', value }), []);
+
+  const applyScalePreset = useCallback(() => {
+    // 将当前预设应用到所有舞台卡牌
+    state.cards.forEach((c) => {
+      if (c.s !== state.scalePreset) {
+        setCard(c.id, { s: state.scalePreset });
+      }
+    });
+  }, [state.cards, state.scalePreset, setCard]);
+
   /* ---------- 环境 ---------- */
   const setEnv = useCallback((patch: Partial<SimStageEnv>) => dispatch({ type: 'SET_ENV', patch }), []);
 
@@ -139,6 +189,12 @@ export function useSimulator(initial?: Partial<SimulatorState>) {
     removeCard,
     setCard,
     selectCard,
+    // 菜单卡牌库
+    addToLibrary,
+    dragToStage,
+    removeFromStage,
+    setScalePreset,
+    applyScalePreset,
     // 环境
     setEnv,
     // 相机
