@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EFFECTS } from '../src/core/schema';
-import { CARD_FX, FX_CATALOG, FOCUS_DETAIL_ID, PARTICLE_DISSOLVE_ID, SAND_SWEEP_ID, BURN_AWAY_ID, ICE_SHATTER_ID, BLOOD_SPLASH_ID, BLOOD_FLOW_ID, findFx, isCardFx, isSceneFx } from '../src/fx/catalog';
+import { CARD_FX, FX_CATALOG, FOCUS_DETAIL_ID, PARTICLE_DISSOLVE_ID, SAND_SWEEP_ID, BURN_AWAY_ID, ICE_SHATTER_ID, BLOOD_SPLASH_ID, BLOOD_FLOW_ID, RAGE_BURST_ID, ARC_LIGHT_ID, findFx, isCardFx, isSceneFx, supportsCardFxSpeed } from '../src/fx/catalog';
 import { makeIceFragments } from '../src/fx/iceFragments';
 import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { createBurnGeometry } from '../src/three/burnGeometry';
@@ -64,7 +64,7 @@ describe('特效目录', () => {
   it('收录全部场景特效与放大讲解特效，且没有重复 id', () => {
     const ids = FX_CATALOG.map((fx) => fx.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toEqual(expect.arrayContaining([FOCUS_DETAIL_ID, PARTICLE_DISSOLVE_ID, SAND_SWEEP_ID, BURN_AWAY_ID, ICE_SHATTER_ID, BLOOD_SPLASH_ID, BLOOD_FLOW_ID, ...EFFECTS]));
+    expect(ids).toEqual(expect.arrayContaining([FOCUS_DETAIL_ID, PARTICLE_DISSOLVE_ID, SAND_SWEEP_ID, BURN_AWAY_ID, ICE_SHATTER_ID, BLOOD_SPLASH_ID, BLOOD_FLOW_ID, ARC_LIGHT_ID, ...EFFECTS]));
     expect(FX_CATALOG).toHaveLength(EFFECTS.length + CARD_FX.length);
   });
 
@@ -86,6 +86,13 @@ describe('特效目录', () => {
     expect(isSceneFx(BLOOD_SPLASH_ID)).toBe(false);
     expect(isCardFx(BLOOD_FLOW_ID)).toBe(true);
     expect(isSceneFx(BLOOD_FLOW_ID)).toBe(false);
+    expect(isCardFx(ARC_LIGHT_ID)).toBe(true);
+    expect(isSceneFx(ARC_LIGHT_ID)).toBe(false);
+    expect(findFx(ARC_LIGHT_ID)?.label).toBe('刀光');
+    // 速度倍率目前只对刀光开放，面板据此决定是否显示「特效速度」
+    expect(supportsCardFxSpeed(ARC_LIGHT_ID)).toBe(true);
+    expect(supportsCardFxSpeed(RAGE_BURST_ID)).toBe(false);
+    expect(supportsCardFxSpeed(undefined)).toBe(false);
     expect(isSceneFx(ICE_SHATTER_ID)).toBe(false);
     expect(isSceneFx(BURN_AWAY_ID)).toBe(false);
     expect(isSceneFx(PARTICLE_DISSOLVE_ID)).toBe(false);

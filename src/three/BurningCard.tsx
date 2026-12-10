@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { CARD_WORLD_W, CARD_WORLD_H, CARD_THICKNESS, CARD_CORNER_RATIO } from '../core/cardMetrics';
 import { CARD_W, CX, CY, burnRadius, makeAsh, smoothstep } from '../fx/burnPattern';
 import { burnFireField } from '../fx/burnFlames';
+import { numParam, type FxParamValues } from '../fx/params';
 import { CardEffectTime, FrameBusContext } from './bus';
 import { createBurnGeometry } from './burnGeometry';
 
@@ -54,10 +55,11 @@ const fragmentShader = `
 `;
 
 /** 挂在 CardMesh 本体上。替换几何时继续使用原来的卡面材质与纹理。 */
-export function BurningCard({ paused, opacity }: { paused: boolean; opacity: number }) {
+export function BurningCard({ paused, opacity, params }: { paused: boolean; opacity: number; params?: FxParamValues }) {
   const bus = useContext(FrameBusContext);
   const localTime = useContext(CardEffectTime);
   const elapsed = useRef(0);
+  const speed = numParam(params, 'speed', 1);
   const paper = useMemo(createBurnGeometry, []);
   const ash = useMemo(() => makeAsh(0.70), []);
   const flakes = useRef<THREE.InstancedMesh>(null);
@@ -68,8 +70,9 @@ export function BurningCard({ paused, opacity }: { paused: boolean; opacity: num
   useEffect(() => () => paper.geometry.dispose(), [paper]);
 
   useFrame((_, dt) => {
-    if (localTime !== undefined) elapsed.current = localTime % cycle;
-    else if (!paused) elapsed.current = (elapsed.current + (bus.delta ?? dt)) % cycle;
+    // 速度倍率只缩放特效自身的时间，不影响时间轴。
+    if (localTime !== undefined) elapsed.current = (localTime * speed) % cycle;
+    else if (!paused) elapsed.current = (elapsed.current + (bus.delta ?? dt) * speed) % cycle;
     const time = elapsed.current;
     const radius = burnRadius(time / cycle);
     paper.update(radius);

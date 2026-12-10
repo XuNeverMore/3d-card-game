@@ -42,6 +42,11 @@ export interface InkSeries {
   name: string;
   hint: string;
   variants: InkVariant[];
+  /**
+   * 固定主色：该系列不吃全局配色与自定义主色，各入口（预览 / 卡面 / 卡背 / 舞台）颜色一致。
+   * 有值时预览页会把配色控件锁掉。
+   */
+  fixedColor?: string;
   draw: (ctx: any, cfg: InkArtConfig, o: InkDrawOptions) => void;
 }
 
@@ -123,13 +128,18 @@ const variantOf = (cfg: InkArtConfig, series: InkSeries) =>
 /** 卡面专用：淡墨大字水印 + 朱砂小印（两个主题共用，卡面观感一致） */
 function drawMarks(ctx: any, base: string, w: number, h: number, glyph?: string, seal?: string) {
   if (glyph) {
+    const chars = Array.from(glyph);
+    const base0 = Math.min(w, h) * 0.6;
+    const size = chars.length > 1 ? base0 * 0.64 : base0;
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `700 ${Math.round(Math.min(w, h) * 0.6)}px "Noto Serif SC", "Songti SC", serif`;
-    ctx.globalAlpha = 0.13;
+    ctx.font = `700 ${Math.round(size)}px "Noto Serif SC", "Songti SC", serif`;
+    // 双字水印（势力卡）稍微提一点浓度，否则两字叠在一起更看不清
+    ctx.globalAlpha = chars.length > 1 ? 0.17 : 0.13;
     ctx.fillStyle = tone(base, -0.78);
-    ctx.fillText(glyph, w * 0.5, h * 0.4);
+    const step = size * 1.04;
+    chars.forEach((ch, i) => ctx.fillText(ch, w * 0.5, h * 0.4 + (i - (chars.length - 1) / 2) * step));
     ctx.restore();
   }
   if (seal) {
@@ -467,6 +477,579 @@ function drawBattlefield(ctx: CanvasRenderingContext2D, cfg: InkArtConfig, o: In
 
 /* ------------------------------- 注册表 ------------------------------- */
 
+/* ---------------------- 主题四~六：程序舞台（16:9 自适应） ---------------------- */
+
+/** 幽竹月庭：青玉冷调、圆月白墙、竹影摇曳 */
+function drawBambooMoon(ctx: any, cfg: InkArtConfig, o: InkDrawOptions) {
+  const { w, h, phase = 0, glyph, seal } = o;
+  const base = baseColorOf(cfg);
+  const seed = o.seed ?? hash(`${cfg.series}:${cfg.variant}:${cfg.palette}:${base}`);
+  const rand = rng(seed);
+  const t = phase;
+
+  // 夜空：上深下浅的冷青渐变
+  const sky = ctx.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, tone(base, -0.66));
+  sky.addColorStop(0.58, tone(base, -0.2));
+  sky.addColorStop(1, tone(base, 0.26));
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+
+  // 圆月 + 光晕
+  const mx = w * 0.76, my = h * 0.25, mr = w * 0.082;
+  const halo = ctx.createRadialGradient(mx, my, mr * 0.5, mx, my, mr * 4.6);
+  halo.addColorStop(0, 'rgba(238,246,236,.44)');
+  halo.addColorStop(1, 'rgba(238,246,236,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(mx, my, mr * 4.6, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(246,249,239,.92)'; ctx.fill();
+
+  // 白墙 + 黛瓦檐（横贯下方）
+  const wallTop = h * 0.72;
+  ctx.fillStyle = tone(base, 0.74);
+  ctx.fillRect(0, wallTop, w, h - wallTop);
+  ctx.fillStyle = tone(base, -0.6);
+  ctx.beginPath(); ctx.moveTo(0, wallTop);
+  const tiles = 26;
+  for (let i = 0; i <= tiles; i++) {
+    const x0 = (i / tiles) * w, x1 = ((i + 1) / tiles) * w;
+    ctx.quadraticCurveTo((x0 + x1) / 2, wallTop - h * 0.05, x1, wallTop);
+  }
+  ctx.lineTo(w, wallTop + h * 0.014); ctx.lineTo(0, wallTop + h * 0.014); ctx.closePath(); ctx.fill();
+  // 墙上淡竹影
+  ctx.save(); ctx.globalAlpha = 0.1; ctx.fillStyle = tone(base, -0.5);
+  ctx.fillRect(w * 0.2, wallTop, w * 0.012, h - wallTop);
+  ctx.fillRect(w * 0.24, wallTop, w * 0.008, h - wallTop);
+  ctx.restore();
+
+  // 竹竿：近深远浅，随风微摆
+  const stalks = [
+    { x: 0.08, w: 0.018, top: 0.04, lean: 0.012, dark: -0.62 },
+    { x: 0.17, w: 0.012, top: 0.16, lean: -0.008, dark: -0.42 },
+    { x: 0.9, w: 0.016, top: 0.08, lean: -0.014, dark: -0.58 },
+    { x: 0.83, w: 0.01, top: 0.24, lean: 0.01, dark: -0.38 },
+  ];
+  stalks.forEach((s, idx) => {
+    const sway = Math.sin(t * 0.5 + idx) * w * s.lean * 0.5;
+    const bx = w * s.x;
+    ctx.strokeStyle = tone(base, s.dark);
+    ctx.lineWidth = w * s.w;
+    ctx.beginPath();
+    ctx.moveTo(bx, h);
+    ctx.quadraticCurveTo(bx + sway * 0.5, h * 0.5, bx + sway, h * s.top);
+    ctx.stroke();
+    // 竹节
+    ctx.strokeStyle = tone(base, s.dark + 0.18);
+    ctx.lineWidth = Math.max(1, w * 0.002);
+    for (let k = 1; k <= 6; k++) {
+      const yy = h * (s.top + (1 - s.top) * (k / 7));
+      ctx.beginPath(); ctx.moveTo(bx - w * s.w * 0.5, yy); ctx.lineTo(bx + w * s.w * 0.5 + sway, yy); ctx.stroke();
+    }
+    // 竹叶：三片一组
+    ctx.fillStyle = tone(base, s.dark - 0.05);
+    for (let g = 0; g < 5; g++) {
+      const ly = h * (s.top + 0.06 + rand() * 0.4);
+      const dir = rand() > 0.5 ? 1 : -1;
+      const len = w * (0.06 + rand() * 0.08);
+      for (let j = 0; j < 3; j++) {
+        const ang = -0.5 + j * 0.5 + Math.sin(t * 0.6 + g + idx) * 0.06;
+        const ox = bx + sway * ((h - ly) / h) + dir * w * 0.005;
+        ctx.save(); ctx.translate(ox, ly); ctx.rotate(dir * ang);
+        ctx.beginPath(); ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(len * 0.5, -len * 0.12, len, 0);
+        ctx.quadraticCurveTo(len * 0.5, len * 0.1, 0, 0);
+        ctx.fill(); ctx.restore();
+      }
+    }
+  });
+
+  // 飘叶：随 phase 缓慢下落
+  ctx.fillStyle = tone(base, -0.34);
+  for (let i = 0; i < 7; i++) {
+    const px = w * (0.28 + rand() * 0.5);
+    const span = h * 1.15;
+    const py = ((rand() * span + t * h * 0.03) % span) - h * 0.08;
+    const len = w * 0.022;
+    ctx.save(); ctx.translate(px, py); ctx.rotate(Math.sin(t * 0.7 + i) * 0.8 + i);
+    ctx.beginPath(); ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(len * 0.5, -len * 0.3, len, 0);
+    ctx.quadraticCurveTo(len * 0.5, len * 0.3, 0, 0); ctx.fill(); ctx.restore();
+  }
+
+  drawGrain(ctx, seed, w, h, 0.7);
+  drawMarks(ctx, base, w, h, glyph, seal);
+}
+
+/** 宫阙雪夜：中轴对称宫殿飞檐、宫灯两点暖光、落雪 */
+function drawPalaceSnow(ctx: any, cfg: InkArtConfig, o: InkDrawOptions) {
+  const { w, h, phase = 0, glyph, seal } = o;
+  const base = baseColorOf(cfg);
+  const seed = o.seed ?? hash(`${cfg.series}:${cfg.variant}:${cfg.palette}:${base}`);
+  const rand = rng(seed);
+  const t = phase;
+
+  // 夜空
+  const sky = ctx.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, tone(base, -0.72));
+  sky.addColorStop(0.6, tone(base, -0.34));
+  sky.addColorStop(1, tone(base, -0.08));
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+
+  // 淡月
+  const mx = w * 0.5, my = h * 0.17, mr = w * 0.045;
+  const halo = ctx.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 5);
+  halo.addColorStop(0, 'rgba(232,238,250,.4)');
+  halo.addColorStop(1, 'rgba(232,238,250,0)');
+  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(mx, my, mr * 5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(240,244,252,.9)'; ctx.fill();
+
+  // 远山剪影
+  ctx.fillStyle = tone(base, -0.5);
+  ctx.beginPath(); ctx.moveTo(0, h * 0.62);
+  for (let i = 0; i <= 12; i++) {
+    const x = (i / 12) * w;
+    const y = h * (0.55 + Math.sin(i * 1.3 + 2) * 0.05 + rand() * 0.03);
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
+
+  // 宫殿：三层飞檐，中轴对称
+  const cx = w * 0.5;
+  const bodyW = w * 0.44;
+  ctx.fillStyle = tone(base, -0.86);
+  ctx.fillRect(cx - bodyW / 2, h * 0.52, bodyW, h * 0.42);
+  // 柱
+  ctx.fillStyle = tone(base, -0.7);
+  for (let i = 0; i < 5; i++) {
+    const px = cx - bodyW / 2 + bodyW * (i / 4);
+    ctx.fillRect(px - w * 0.008, h * 0.54, w * 0.016, h * 0.4);
+  }
+  // 飞檐（三层，越上越窄）
+  const eaves = [
+    { y: 0.52, half: 0.32 }, { y: 0.42, half: 0.26 }, { y: 0.33, half: 0.2 },
+  ];
+  eaves.forEach((e) => {
+    const ey = h * e.y, hw = w * e.half;
+    ctx.fillStyle = tone(base, -0.94);
+    ctx.beginPath();
+    ctx.moveTo(cx - hw * 1.12, ey);
+    ctx.quadraticCurveTo(cx - hw, ey - h * 0.02, cx - hw * 0.86, ey - h * 0.035);
+    ctx.quadraticCurveTo(cx, ey - h * 0.075, cx + hw * 0.86, ey - h * 0.035);
+    ctx.quadraticCurveTo(cx + hw, ey - h * 0.02, cx + hw * 1.12, ey);
+    ctx.lineTo(cx + hw * 1.02, ey + h * 0.012);
+    ctx.lineTo(cx - hw * 1.02, ey + h * 0.012);
+    ctx.closePath(); ctx.fill();
+  });
+  // 脊兽小尖
+  ctx.fillStyle = tone(base, -0.94);
+  ctx.beginPath(); ctx.moveTo(cx, h * 0.29); ctx.lineTo(cx - w * 0.012, h * 0.33);
+  ctx.lineTo(cx + w * 0.012, h * 0.33); ctx.closePath(); ctx.fill();
+
+  // 宫灯：两点暖光，缓慢呼吸
+  [0.36, 0.64].forEach((fx, i) => {
+    const lx = w * fx, ly = h * 0.55;
+    const glow = 0.5 + 0.5 * Math.sin(t * 1.1 + i * 2);
+    const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, w * 0.05);
+    lg.addColorStop(0, `rgba(255,168,86,${0.55 + glow * 0.3})`);
+    lg.addColorStop(1, 'rgba(255,168,86,0)');
+    ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(lx, ly, w * 0.05, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,186,110,.95)';
+    ctx.beginPath(); ctx.ellipse(lx, ly, w * 0.007, h * 0.014, 0, 0, Math.PI * 2); ctx.fill();
+  });
+
+  // 台阶
+  ctx.fillStyle = tone(base, -0.8);
+  for (let i = 0; i < 4; i++) {
+    const sw = bodyW * (0.62 + i * 0.1);
+    ctx.fillRect(cx - sw / 2, h * (0.9 + i * 0.025), sw, h * 0.026);
+  }
+
+  // 落雪：确定性雪点循环下落
+  for (let i = 0; i < 80; i++) {
+    const sx = rand() * w;
+    const speed = h * (0.02 + rand() * 0.05);
+    const span = h * 1.1;
+    const sy = ((rand() * span + t * speed) % span) - h * 0.05;
+    const sr = w * (0.0008 + rand() * 0.0016);
+    ctx.globalAlpha = 0.35 + rand() * 0.5;
+    ctx.fillStyle = '#f4f7ff';
+    ctx.beginPath(); ctx.arc(sx + Math.sin(t + i) * 3, sy, sr, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  drawGrain(ctx, seed, w, h, 0.55);
+  drawMarks(ctx, base, w, h, glyph, seal);
+}
+
+/** 江畔孤舟：三层远山、横向江面、扁舟渔火 */
+function drawRiverBoat(ctx: any, cfg: InkArtConfig, o: InkDrawOptions) {
+  const { w, h, phase = 0, glyph, seal } = o;
+  const base = baseColorOf(cfg);
+  const seed = o.seed ?? hash(`${cfg.series}:${cfg.variant}:${cfg.palette}:${base}`);
+  const rand = rng(seed);
+  const t = phase;
+  const waterY = h * 0.58;
+
+  // 天空
+  const sky = ctx.createLinearGradient(0, 0, 0, waterY);
+  sky.addColorStop(0, tone(base, 0.5));
+  sky.addColorStop(0.6, tone(base, 0.24));
+  sky.addColorStop(1, tone(base, 0.02));
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, w, waterY);
+
+  // 淡日 + 光晕
+  const sx = w * 0.68, sy = h * 0.3, sr = w * 0.055;
+  const halo = ctx.createRadialGradient(sx, sy, sr * 0.6, sx, sy, sr * 4);
+  halo.addColorStop(0, 'rgba(255,248,228,.5)');
+  halo.addColorStop(1, 'rgba(255,248,228,0)');
+  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(sx, sy, sr * 4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,250,236,.85)'; ctx.fill();
+
+  // 三层远山
+  const layers = [
+    { base: 0.5, amp: 0.1, dark: -0.2, alpha: 0.4 },
+    { base: 0.56, amp: 0.08, dark: -0.42, alpha: 0.66 },
+    { base: 0.6, amp: 0.05, dark: -0.6, alpha: 0.9 },
+  ];
+  layers.forEach((L, li) => {
+    ctx.globalAlpha = L.alpha;
+    ctx.fillStyle = tone(base, L.dark);
+    ctx.beginPath(); ctx.moveTo(0, waterY);
+    for (let i = 0; i <= 10; i++) {
+      const x = (i / 10) * w;
+      const y = h * L.base - (Math.sin(i * 1.4 + li * 2) * 0.5 + 0.5 + rand() * 0.3) * L.amp * h;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(w, waterY); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 1;
+  });
+
+  // 雾带
+  const mist = ctx.createLinearGradient(0, h * 0.46, 0, waterY);
+  mist.addColorStop(0, 'rgba(244,240,228,0)');
+  mist.addColorStop(0.6, `rgba(244,240,228,${0.3 + Math.sin(t * 0.3) * 0.06})`);
+  mist.addColorStop(1, 'rgba(244,240,228,0)');
+  ctx.fillStyle = mist; ctx.fillRect(0, h * 0.46, w, waterY - h * 0.46);
+
+  // 江面
+  const water = ctx.createLinearGradient(0, waterY, 0, h);
+  water.addColorStop(0, tone(base, -0.12));
+  water.addColorStop(1, tone(base, -0.55));
+  ctx.fillStyle = water; ctx.fillRect(0, waterY, w, h - waterY);
+  // 水波：横向流动
+  ctx.strokeStyle = 'rgba(250,244,228,.14)';
+  ctx.lineWidth = Math.max(1, w * 0.0012);
+  for (let i = 0; i < 16; i++) {
+    const yy = waterY + (h - waterY) * ((i + 0.5) / 16);
+    const drift = ((t * w * 0.012 + rand() * w) % (w * 0.5)) - w * 0.25;
+    const len = w * (0.06 + rand() * 0.12);
+    ctx.beginPath(); ctx.moveTo(drift, yy); ctx.lineTo(drift + len, yy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(drift - w * 0.3, yy + (h - waterY) / 16); ctx.lineTo(drift - w * 0.3 + len * 0.7, yy + (h - waterY) / 16); ctx.stroke();
+  }
+
+  // 孤舟：中央偏左，随波轻晃
+  const bx = w * 0.42, by = h * 0.78 + Math.sin(t * 0.8) * h * 0.006;
+  ctx.save(); ctx.translate(bx, by); ctx.rotate(Math.sin(t * 0.7) * 0.02);
+  ctx.fillStyle = tone(base, -0.82);
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.05, 0);
+  ctx.quadraticCurveTo(-w * 0.03, h * 0.03, w * 0.05, 0);
+  ctx.quadraticCurveTo(w * 0.02, h * 0.012, -w * 0.05, 0);
+  ctx.fill();
+  // 船夫剪影
+  ctx.fillRect(-w * 0.006, -h * 0.045, w * 0.012, h * 0.045);
+  ctx.beginPath(); ctx.arc(0, -h * 0.05, w * 0.008, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+
+  // 渔火 + 水面倒影
+  const fx = bx + w * 0.075, fy = by - h * 0.012;
+  const fg = ctx.createRadialGradient(fx, fy, 0, fx, fy, w * 0.045);
+  fg.addColorStop(0, 'rgba(255,184,96,.85)');
+  fg.addColorStop(1, 'rgba(255,184,96,0)');
+  ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(fx, fy, w * 0.045, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,196,120,.95)';
+  ctx.beginPath(); ctx.arc(fx, fy, w * 0.005, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 0.28; ctx.fillStyle = '#ffc078';
+  for (let i = 0; i < 8; i++) {
+    const ry = fy + h * 0.02 + i * h * 0.014;
+    const rw = w * 0.006 * (1 - i / 10);
+    ctx.fillRect(fx - rw, ry, rw * 2, h * 0.004);
+  }
+  ctx.globalAlpha = 1;
+
+  // 芦荻（前景两角）
+  ctx.strokeStyle = tone(base, -0.7);
+  ctx.lineWidth = Math.max(1, w * 0.0018);
+  [0.04, 0.09, 0.94, 0.97].forEach((rx, i) => {
+    const hgt = h * (0.1 + rand() * 0.08);
+    ctx.beginPath(); ctx.moveTo(w * rx, h);
+    ctx.quadraticCurveTo(w * rx + Math.sin(t * 0.6 + i) * 4, h - hgt / 2, w * rx + 6, h - hgt); ctx.stroke();
+  });
+
+  drawGrain(ctx, seed, w, h, 0.65);
+  drawMarks(ctx, base, w, h, glyph, seal);
+}
+
+/** 大漠流沙：层叠沙丘、低垂落日、风纹横移与缓行驼队 */
+function drawDesertDunes(ctx: any, cfg: InkArtConfig, o: InkDrawOptions) {
+  const { w, h, phase = 0, glyph, seal } = o;
+  // 固定沙漠配色：不随全局 palette / 自定义主色变化，seed 也一并固定，沙丘形状各入口一致
+  const base = INK_SERIES.find((s) => s.id === 'desert-dunes')?.fixedColor ?? PALETTE_BASE.gold;
+  const seed = o.seed ?? hash('desert-dunes:default');
+  const rand = rng(seed);
+  const t = phase;
+  const unit = Math.min(w, h);
+  const horizon = h * (o.frame === 'card' ? 0.55 : 0.6);
+
+  // 1. 天空：顶上偏沉，向地平线渐次熔金
+  const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+  sky.addColorStop(0, tone(base, 0.14));
+  sky.addColorStop(0.42, tone(base, 0.44));
+  sky.addColorStop(0.8, tone(base, 0.72));
+  sky.addColorStop(1, tone(base, 0.86));
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, horizon + 1);
+
+  // 2. 地平线以下先铺不透明沙底：半透明沙丘层叠在它上面才不会漏出透明缝
+  const bed = ctx.createLinearGradient(0, horizon - h * 0.06, 0, h);
+  bed.addColorStop(0, tone(base, 0.7));
+  bed.addColorStop(0.22, tone(base, 0.28));
+  bed.addColorStop(0.62, tone(base, -0.04));
+  bed.addColorStop(1, tone(base, -0.42));
+  ctx.fillStyle = bed;
+  ctx.fillRect(0, horizon - h * 0.06, w, h - horizon + h * 0.06);
+
+  // 2. 落日：贴地平线，光晕随呼吸微胀；日轮下缘被沙尘吃掉一点
+  const sx = w * 0.7;
+  const sy = horizon - h * 0.05;
+  const sr = w * 0.05;
+  const pulse = 1 + Math.sin(t * 0.5) * 0.06;
+  const halo = ctx.createRadialGradient(sx, sy, sr * 0.5, sx, sy, sr * 4.6 * pulse);
+  halo.addColorStop(0, 'rgba(255,238,200,.42)');
+  halo.addColorStop(0.4, 'rgba(255,208,142,.16)');
+  halo.addColorStop(1, 'rgba(255,208,142,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(sx, sy, sr * 4.6 * pulse, 0, Math.PI * 2); ctx.fill();
+  const disc = ctx.createLinearGradient(0, sy - sr, 0, sy + sr);
+  disc.addColorStop(0, 'rgba(255,250,233,.96)');
+  disc.addColorStop(0.62, 'rgba(255,226,168,.94)');
+  disc.addColorStop(1, emberOf(base));
+  ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+  ctx.fillStyle = disc; ctx.fill();
+
+  // 3. 高空沙云：横向拉长的薄霞，缓慢漂移
+  for (let i = 0; i < 4; i++) {
+    const cy = h * (0.14 + i * 0.1);
+    const cx = (((0.12 + i * 0.27 + Math.sin(t * 0.07 + i * 1.4) * 0.03) % 1.1) + 1.1) % 1.1 * w;
+    const rx = w * (0.3 + (i % 2) * 0.18);
+    const ry = rx * 0.16;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    g.addColorStop(0, `rgba(255,244,220,${0.1 + (i % 3) * 0.016})`);
+    g.addColorStop(1, 'rgba(255,244,220,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // 4. 贴地热雾：横向缓移，随呼吸起伏，像被晒得晃动的空气
+  for (let i = 0; i < 5; i++) {
+    const yy = horizon - h * (0.015 + i * 0.05);
+    const drift = Math.sin(t * 0.55 + i * 1.3) * w * 0.025;
+    const a = (0.034 + (i % 2 === 0 ? 0.016 : 0)) * (0.8 + 0.2 * Math.sin(t * 0.7 + i));
+    const g = ctx.createLinearGradient(0, yy - h * 0.025, 0, yy + h * 0.025);
+    g.addColorStop(0, 'rgba(255,246,224,0)');
+    g.addColorStop(0.5, `rgba(255,246,224,${a})`);
+    g.addColorStop(1, 'rgba(255,246,224,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(drift - w * 0.06, yy - h * 0.025, w * 1.12, h * 0.05);
+  }
+
+  // 5. 三层沙丘：越近越暗、振幅越大；脊线逆光一道极淡亮边
+  const layers = [
+    { base: 0.665, amp: 0.07, top: 0.64, bottom: 0.44, seed: 1.3, alpha: 0.8 },
+    { base: 0.775, amp: 0.092, top: 0.4, bottom: 0.02, seed: 3.6, alpha: 0.9 },
+    { base: 0.905, amp: 0.115, top: 0.14, bottom: -0.44, seed: 6.2, alpha: 1 },
+  ];
+  layers.forEach((L, li) => {
+    const pts: [number, number][] = [];
+    const steps = 16;
+    for (let i = 0; i <= steps; i++) {
+      const x = (-0.08 + (i / steps) * 1.16) * w;
+      const nz = Math.sin(i * 0.72 + L.seed) * 0.52 + Math.sin(i * 1.9 + L.seed * 2.1) * 0.24;
+      const y = h * L.base - (0.42 + nz) * L.amp * h;
+      pts.push([x, y]);
+    }
+    const trace = () => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) {
+        const [px, py] = pts[i - 1];
+        const [cx2, cy2] = pts[i];
+        ctx.quadraticCurveTo(px, py, (px + cx2) / 2, (py + cy2) / 2);
+      }
+      ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+    };
+    ctx.save();
+    trace();
+    ctx.lineTo(w * 1.08, h * 1.02);
+    ctx.lineTo(-w * 0.08, h * 1.02);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, h * L.base - L.amp * h, 0, h);
+    g.addColorStop(0, tone(base, L.top));
+    g.addColorStop(0.5, tone(base, (L.top + L.bottom) / 2));
+    g.addColorStop(1, tone(base, L.bottom));
+    ctx.globalAlpha = L.alpha;
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    trace();
+    ctx.strokeStyle = `rgba(255,242,208,${0.2 - li * 0.05})`;
+    ctx.lineWidth = Math.max(1, unit * 0.0018);
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // 6. 落日辉光：压在地平线与沙丘上缘，柔化天空与沙面的交界
+  const glowR = w * 0.36;
+  const glow = ctx.createRadialGradient(sx, horizon, 0, sx, horizon, glowR);
+  glow.addColorStop(0, 'rgba(255,216,154,.2)');
+  glow.addColorStop(0.45, 'rgba(255,206,140,.09)');
+  glow.addColorStop(1, 'rgba(255,206,140,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(sx - glowR, horizon - glowR, glowR * 2, glowR * 2);
+
+  // 7. 风纹：迎风面一道道细弧，横向流动，越近越长越粗
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 34; i++) {
+    const depth = rand();
+    const y = h * (0.68 + depth * 0.31);
+    const len = w * (0.05 + depth * 0.3);
+    const speed = w * (0.014 + depth * 0.055);
+    const span = w * 1.15;
+    const x0 = (((rand() * w * 1.3 + t * speed) % span) + span) % span - w * 0.1;
+    const light = i % 3 === 0;
+    ctx.strokeStyle = light
+      ? `rgba(255,243,214,${0.13 + depth * 0.09})`
+      : `rgba(40,26,12,${0.11 + depth * 0.13})`;
+    ctx.lineWidth = Math.max(1, unit * (0.0009 + depth * 0.0032));
+    ctx.beginPath();
+    ctx.moveTo(x0, y);
+    ctx.quadraticCurveTo(x0 + len * 0.45, y - h * (0.004 + depth * 0.008), x0 + len, y - h * 0.002);
+    ctx.stroke();
+  }
+
+  // 8. 吹沙：比风纹更快的一层细横线，低处最明显
+  for (let i = 0; i < 42; i++) {
+    const depth = rand();
+    const y = h * (0.64 + depth * 0.4);
+    const v = w * (0.1 + depth * 0.2);
+    const span = w * 1.2;
+    const x = (((rand() * w + t * v) % span) + span) % span - w * 0.1;
+    const len = w * (0.012 + depth * 0.06);
+    ctx.strokeStyle = `rgba(255,238,206,${0.05 + depth * 0.1})`;
+    ctx.lineWidth = Math.max(0.7, unit * (0.0006 + depth * 0.0015));
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + len, y - unit * 0.005);
+    ctx.stroke();
+  }
+
+  // 9. 驼队：固定在一道沙梁上缓行，四腿对角摆，身随步幅起伏
+  const ink = tone(base, -0.78);
+  const shadow = 'rgba(44,26,12,.17)';
+  const camel = (cx: number, cy: number, s: number, gait: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = shadow;
+    ctx.beginPath(); ctx.ellipse(0, s * 0.03, s * 0.5, s * 0.07, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = ink;
+    const legs = [
+      { x: -s * 0.3, ph: Math.PI },
+      { x: -s * 0.15, ph: 0 },
+      { x: s * 0.15, ph: Math.PI },
+      { x: s * 0.29, ph: 0 },
+    ];
+    legs.forEach((leg) => {
+      ctx.save();
+      ctx.translate(leg.x, s * 0.02);
+      ctx.rotate(Math.sin(gait + leg.ph) * 0.22);
+      ctx.fillRect(-s * 0.027, 0, s * 0.054, s * 0.36);
+      ctx.restore();
+    });
+    ctx.beginPath(); ctx.ellipse(0, -s * 0.2, s * 0.38, s * 0.15, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.25, -s * 0.26);
+    ctx.quadraticCurveTo(-s * 0.15, -s * 0.57, -s * 0.03, -s * 0.32);
+    ctx.quadraticCurveTo(s * 0.09, -s * 0.58, s * 0.2, -s * 0.26);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(s * 0.29, -s * 0.26);
+    ctx.quadraticCurveTo(s * 0.47, -s * 0.36, s * 0.42, -s * 0.61);
+    ctx.lineTo(s * 0.5, -s * 0.63);
+    ctx.quadraticCurveTo(s * 0.56, -s * 0.3, s * 0.35, -s * 0.17);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(s * 0.5, -s * 0.65, s * 0.075, s * 0.045, -0.4, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = Math.max(1, s * 0.04);
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.36, -s * 0.24);
+    ctx.quadraticCurveTo(-s * 0.45, -s * 0.1, -s * 0.4, s * 0.03);
+    ctx.stroke();
+    ctx.restore();
+  };
+  const caravanY = h * 0.815;
+  const gait = t * 2.2;
+  [
+    { x: 0.135, s: 0.085, ph: 0.6 },
+    { x: 0.215, s: 0.1, ph: 2.3 },
+    { x: 0.3, s: 0.075, ph: 3.9 },
+  ].forEach((c) => {
+    const bob = Math.sin(t * 2.2 + c.ph) * unit * 0.002;
+    camel(w * c.x, caravanY + bob, unit * c.s, gait + c.ph);
+  });
+
+  // 贴地沙尘：把驼队与沙纹一起柔进远景，避免剪影像贴纸
+  const haze = ctx.createLinearGradient(0, h * 0.7, 0, h * 0.92);
+  haze.addColorStop(0, 'rgba(236,220,188,0)');
+  haze.addColorStop(0.5, 'rgba(236,220,188,.16)');
+  haze.addColorStop(1, 'rgba(236,220,188,0)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, h * 0.7, w, h * 0.22);
+
+  // 10. 前景沙草：迎风轻摆，压住画面下沿
+  const tuft = (x: number, y: number, len: number, i: number) => {
+    ctx.strokeStyle = tone(base, -0.74);
+    ctx.lineWidth = Math.max(1, unit * 0.0015);
+    for (let k = 0; k < 7; k++) {
+      const spread = (k - 3) / 3;
+      const bl = len * (0.52 + 0.48 * (1 - Math.abs(spread)));
+      const sway = Math.sin(t * 1.2 + i + k * 0.6) * unit * 0.012;
+      ctx.beginPath();
+      ctx.moveTo(x + spread * len * 0.05, y);
+      ctx.quadraticCurveTo(
+        x + spread * bl * 0.3,
+        y - bl * 0.55,
+        x + spread * bl * 0.5 + sway,
+        y - bl,
+      );
+      ctx.stroke();
+    }
+  };
+  tuft(w * 0.055, h * 1.02, h * 0.15, 0);
+  tuft(w * 0.115, h * 1.0, h * 0.1, 1.7);
+  tuft(w * 0.955, h * 1.0, h * 0.12, 3.1);
+
+  ctx.lineCap = 'butt';
+  drawGrain(ctx, seed, w, h, 0.75);
+  drawMarks(ctx, base, w, h, glyph, seal);
+}
+
 export const INK_SERIES: InkSeries[] = [
   {
     id: 'ink-wash',
@@ -514,6 +1097,55 @@ export const INK_SERIES: InkSeries[] = [
     draw(ctx, _cfg, o) {
       paintPolarArt(ctx, o.w, o.h, o.phase ?? 0);
     },
+  },
+  {
+    // 程序舞台：幽竹月庭
+    id: 'bamboo-moon',
+    name: '幽竹月庭',
+    hint: '青玉冷调，圆月白墙与竹影摇曳，适合文戏对话',
+    variants: [
+      { id: 'default', name: '幽竹月庭', hint: '程序化竹影庭院',
+        sun: [0.76, 0.25], sunR: 0.082, clouds: 0, waterY: 1,
+        mist: { y: 0, h: 0, alpha: 0 }, grain: 0.7, ridges: [] },
+    ],
+    draw: drawBambooMoon,
+  },
+  {
+    // 程序舞台：宫阙雪夜
+    id: 'palace-snow',
+    name: '宫阙雪夜',
+    hint: '玄铁夜蓝，中轴对称宫殿与宫灯落雪，适合宫廷权谋',
+    variants: [
+      { id: 'default', name: '宫阙雪夜', hint: '程序化宫殿雪夜',
+        sun: [0.5, 0.17], sunR: 0.045, clouds: 0, waterY: 1,
+        mist: { y: 0, h: 0, alpha: 0 }, grain: 0.55, ridges: [] },
+    ],
+    draw: drawPalaceSnow,
+  },
+  {
+    // 程序舞台：江畔孤舟
+    id: 'river-boat',
+    name: '江畔孤舟',
+    hint: '青绿江面，远山孤舟与渔火，适合离别独白',
+    variants: [
+      { id: 'default', name: '江畔孤舟', hint: '程序化江畔孤舟',
+        sun: [0.68, 0.3], sunR: 0.055, clouds: 0, waterY: 0.58,
+        mist: { y: 0.46, h: 0.12, alpha: 0.3 }, grain: 0.65, ridges: [] },
+    ],
+    draw: drawRiverBoat,
+  },
+  {
+    // 程序舞台：大漠流沙
+    id: 'desert-dunes',
+    name: '大漠流沙',
+    hint: '沙丘层叠、风纹横移与驼队缓行，适合远行与戍边',
+    fixedColor: PALETTE_BASE.gold,
+    variants: [
+      { id: 'default', name: '大漠流沙', hint: '程序化沙丘落日，动态风纹与驼队',
+        sun: [0.7, 0.55], sunR: 0.057, clouds: 0, waterY: 1,
+        mist: { y: 0, h: 0, alpha: 0 }, grain: 0.75, ridges: [] },
+    ],
+    draw: drawDesertDunes,
   },
 ];
 

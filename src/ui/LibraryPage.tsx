@@ -6,9 +6,8 @@ import { useStudio } from '../store';
 import { openProject } from './persist';
 import { toast, useToast } from './toast';
 import { parseProject, extractJson } from '../core/validate';
-import type { Card } from '../core/schema';
-import { briefIntro } from '../core/cardText';
-import { CardFace, CardMediaField } from './CardMedia';
+import { CARD_KIND_META, type Card } from '../core/schema';
+import { CardFace } from './CardMedia';
 import { CardViewer } from './CardViewer';
 import { BrandHome } from './BrandHome';
 import { resolveCardArt } from '../three/cardTexture';
@@ -27,10 +26,7 @@ export function LibraryPage() {
   const project = useStudio((s) => s.project);
   const setPanel = useStudio((s) => s.setPanel);
   const toasts = useToast((s) => s.items);
-  const [editing, setEditing] = useState<{ deckId: string; card: Card } | null>(null);
-  const [savingMedia, setSavingMedia] = useState(false);
-  const [viewing, setViewing] = useState<{ card: Card; back: boolean } | null>(null);
-  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [viewing, setViewing] = useState<{ deckId: string; card: Card } | null>(null);
 
   const refresh = async () => {
     try {
@@ -46,22 +42,6 @@ export function LibraryPage() {
   useEffect(() => {
     void refresh();
   }, []);
-
-  const saveMedia = async () => {
-    if (!editing || savingMedia || uploadingMedia) return;
-    setSavingMedia(true);
-    const { deckId, card } = editing;
-    try {
-      const deck = await api.updateCardMedia(deckId, card.id, { portrait: card.portrait, video: card.video });
-      setDecks((previous) => previous.map((item) => item.id === deckId ? deck : item));
-      setEditing(null);
-      toast('卡牌媒体已保存到牌库', 'ok');
-    } catch {
-      toast('卡牌媒体保存失败，请重试', 'error');
-    } finally {
-      setSavingMedia(false);
-    }
-  };
 
   const selectedDeck = decks.find((deck) => deck.id === selectedDeckId) ?? decks[0];
   const allCards = useMemo(() => decks.reduce((count, deck) => count + (deck.cards?.length ?? 0), 0), [decks]);
@@ -178,21 +158,28 @@ export function LibraryPage() {
                   </div>
                 </div>
               )}
-              <div className="library-card-grid">
+              <div className="library-card-grid library-cards-main">
                 {selectedDeck?.cards?.map((card) => {
                   const info = resolveCardArt(card);
+                  const intro = info.summary || info.details || '';
                   return (
                     <article key={`${selectedDeck.id}-${card.id}`} className="library-card">
-                      <CardFace card={card} onInspect={(back) => setViewing({ card, back })} />
-                      <div>
-                        <h2>{info.name}</h2>
-                        <p>{selectedDeck.title}{info.subtitle ? ` · ${info.subtitle}` : ''}</p>
-                        {(info.summary || info.details) && (
-                          <p className="library-card-summary">{briefIntro(info.summary || info.details, 1, 36)}</p>
-                        )}
+                      <CardFace card={card} onInspect={() => setViewing({ deckId: selectedDeck.id, card })} />
+                      <div className="library-card-meta">
+                        <h2>{info.name}{card.kind && <span className="library-card-kind" title={card.kind}>{CARD_KIND_META[card.kind]?.icon ?? '◆'}</span>}</h2>
+                        <div className="library-card-subline">
+                          <p>{selectedDeck.title}{info.subtitle ? ` · ${info.subtitle}` : ''}</p>
+                          {intro && (
+                            <button className="library-card-info" type="button" aria-label={`查看「${info.name}」介绍`}
+                              onClick={() => setViewing({ deckId: selectedDeck.id, card })}
+                            >
+                              <span aria-hidden>ⓘ</span>
+                              <span className="library-card-info-pop" role="tooltip">{intro}</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <div className="card-media-actions">
-                        <button className="btn small" onClick={() => setEditing({ deckId: selectedDeck.id, card })}>编辑媒体</button>
                         <button className="btn small" disabled={!project} onClick={() => addCardToDeck(card)}>取用</button>
                       </div>
                     </article>
@@ -235,23 +222,14 @@ export function LibraryPage() {
             </div>
           )}
         </div>
-        {viewing && <CardViewer {...viewing} onClose={() => setViewing(null)} />}
-        {editing && (
-          <div className="overlay">
-            <section className="modal" role="dialog" aria-modal="true" aria-label={`编辑${editing.card.name}的正面媒体`}>
-              <header className="modal-head"><h2 className="modal-title">{editing.card.name} · 正面媒体</h2></header>
-              <div className="modal-body">
-                <CardMediaField key={`${editing.deckId}-${editing.card.id}`} card={editing.card}
-                  onUploading={setUploadingMedia}
-                  onChange={(patch) => setEditing((current) => current && { ...current, card: { ...current.card, ...patch } })} />
-                <div className="card-media-actions">
-                  <button className="btn primary" disabled={savingMedia || uploadingMedia} onClick={() => void saveMedia()}>保存到牌库</button>
-                  <button className="btn" disabled={savingMedia || uploadingMedia} onClick={() => setEditing(null)}>取消</button>
-                </div>
-              </div>
-            </section>
-          </div>
-        )}
+        {viewing && <CardViewer {...viewing} onClose={() => setViewing(null)} onCardChange={(updated) => {
+          const deckId = viewing.deckId;
+          setDecks((prev) => prev.map((deck) => deck.id === deckId
+            ? { ...deck, cards: deck.cards.map((card) => card.id === updated.id ? updated : card) }
+            : deck));
+          setViewing((prev) => prev ? { ...prev, card: updated } : prev);
+          toast(`卡牌已改名为「${updated.name}」`, 'ok');
+        }} />}
         <div className="toast-wrap">{toasts.map((item) => <div className="toast" key={item.id}>{item.text}</div>)}</div>
     </main>
   );

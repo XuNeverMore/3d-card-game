@@ -1,0 +1,243 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>时间轴关键帧 JSON 编写手册</title><style>body{margin:0}*{box-sizing:border-box}.guide-module__-fpySq__page { color: rgb(40, 40, 34); --rule: #d8d5ca; background: rgb(247, 245, 239); height: 100dvh; font: 15px / 1.75 "Noto Sans SC", system-ui, sans-serif; overflow: auto; }
+.guide-module__-fpySq__page a { color: rgb(49, 93, 80); text-underline-offset: 3px; text-decoration: underline; }
+.guide-module__-fpySq__page a:hover { color: rgb(23, 46, 38); }
+.guide-module__-fpySq__header { border-bottom: 1px solid var(--rule); justify-content: space-between; align-items: center; max-width: 1210px; margin: auto; padding: 20px 40px; display: flex; }
+.guide-module__-fpySq__header a { font-weight: 600; text-decoration: none; }
+.guide-module__-fpySq__header span { color: rgb(102, 102, 89); font-size: 13px; }
+.guide-module__-fpySq__layout { grid-template-columns: 190px minmax(0px, 810px); gap: clamp(30px, 5vw, 80px); max-width: 1210px; margin: auto; padding: 48px 40px 90px; display: grid; }
+.guide-module__-fpySq__layout nav { align-self: start; gap: 8px; font-size: 14px; display: grid; position: sticky; top: 28px; }
+.guide-module__-fpySq__layout nav strong { margin-bottom: 8px; }
+.guide-module__-fpySq__layout nav a { color: rgb(85, 87, 77); text-decoration: none; }
+.guide-module__-fpySq__layout nav a:hover { text-decoration: underline; }
+.guide-module__-fpySq__page h1, .guide-module__-fpySq__page h2, .guide-module__-fpySq__page h3 { color: rgb(39, 42, 34); line-height: 1.4; }
+.guide-module__-fpySq__page h1, .guide-module__-fpySq__page h2 { font-family: "Noto Serif SC", Georgia, serif; }
+.guide-module__-fpySq__page h1 { margin: 0px 0px 18px; font-size: clamp(28px, 3.4vw, 46px); }
+.guide-module__-fpySq__page h2 { margin: 0px 0px 18px; font-size: 27px; }
+.guide-module__-fpySq__page h3 { margin: 30px 0px 8px; font-size: 19px; }
+.guide-module__-fpySq__page h3 code { margin-left: 6px; font-size: 14px; }
+.guide-module__-fpySq__page section { border-top: 1px solid var(--rule); margin-top: 24px; padding: 32px 0px 8px; scroll-margin-top: 20px; }
+.guide-module__-fpySq__page p { margin: 10px 0px; }
+.guide-module__-fpySq__page li { margin-bottom: 9px; }
+.guide-module__-fpySq__page ul, .guide-module__-fpySq__page ol { padding-left: 25px; }
+.guide-module__-fpySq__page dl { grid-template-columns: max-content 1fr; gap: 8px 18px; display: grid; }
+.guide-module__-fpySq__page dd { margin: 0px; }
+.guide-module__-fpySq__intro { color: rgb(76, 80, 71); max-width: 68ch; font-size: 17px; }
+.guide-module__-fpySq__actions { flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 22px 0px; display: flex; }
+.guide-module__-fpySq__actions a:first-child { color: rgb(255, 255, 255); background: rgb(48, 84, 71); border-radius: 5px; padding: 7px 14px; text-decoration: none; }
+.guide-module__-fpySq__actions button { font: inherit; color: rgb(49, 93, 80); text-underline-offset: 3px; cursor: pointer; background: none; border-width: medium; border-style: none; border-color: currentcolor; border-image: none; text-decoration: underline; }
+.guide-module__-fpySq__page code { overflow-wrap: anywhere; font: 0.9em / 1.55 "IBM Plex Mono", Consolas, monospace; }
+.guide-module__-fpySq__page pre { color: rgb(233, 239, 228); background: rgb(32, 41, 35); border-radius: 6px; padding: 16px 20px; overflow: auto; }
+.guide-module__-fpySq__page pre code { overflow-wrap: normal; }
+.guide-module__-fpySq__page table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.guide-module__-fpySq__page th, .guide-module__-fpySq__page td { border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; padding: 9px 10px; }
+.guide-module__-fpySq__page th { color: rgb(75, 80, 69); background: rgb(234, 234, 224); }
+.guide-module__-fpySq__options { flex-wrap: wrap; gap: 4px 12px; display: flex; }
+.guide-module__-fpySq__options span { color: rgb(83, 88, 75); font-size: 12px; }
+.guide-module__-fpySq__page details { margin-top: 20px; }
+.guide-module__-fpySq__page summary { cursor: pointer; color: rgb(49, 93, 80); }
+@media (max-width: 800px) {
+  .guide-module__-fpySq__header { padding: 14px 18px; }
+  .guide-module__-fpySq__layout { padding: 20px 18px 60px; display: block; }
+  .guide-module__-fpySq__layout nav { flex-wrap: wrap; gap: 4px 14px; margin-bottom: 26px; display: flex; position: static; }
+  .guide-module__-fpySq__layout nav strong { display: none; }
+  .guide-module__-fpySq__page th, .guide-module__-fpySq__page td { padding: 6px; }
+}</style><body><div class="guide-module__-fpySq__page" data-timeline-guide="true"><header class="guide-module__-fpySq__header"><a href="http://localhost:3300/simulator">← 舞台模拟器</a><span>存档格式 v<!-- -->1</span></header><div class="guide-module__-fpySq__layout"><nav aria-label="手册目录"><strong>关键帧编写手册</strong><a href="#edit">编辑一份存档</a><a href="#time">时间与过渡</a><a href="#properties">对象与属性</a><a href="#examples">动画示例</a><a href="#export">录制选择</a><a href="#check">检查与预览</a></nav><main><h1>时间轴关键帧 JSON 编写手册</h1><p class="guide-module__-fpySq__intro">给 Agent 或服务一份模拟器存档和一条动画指令。读取舞台实例，修改它们的属性轨道，交回完整 JSON，就可以在模拟器中回放。</p><div class="guide-module__-fpySq__actions"><a href="data:application/json;charset=utf-8,%7B%22title%22%3A%22%E7%99%BB%E5%9C%BA%20%C2%B7%20%E4%B8%89%E7%A7%92%E7%A4%BA%E4%BE%8B%22%2C%22state%22%3A%7B%22cards%22%3A%5B%7B%22id%22%3A%22actor%22%2C%22card%22%3A%7B%22id%22%3A%22hero%22%2C%22name%22%3A%22%E4%B8%BB%E8%A7%92%22%2C%22kind%22%3A%22person%22%7D%2C%22x%22%3A-3%2C%22y%22%3A2%2C%22z%22%3A0%2C%22rx%22%3A0%2C%22ry%22%3A0%2C%22rz%22%3A0%2C%22s%22%3A1%2C%22o%22%3A1%2C%22selected%22%3Afalse%7D%5D%2C%22libraryCards%22%3A%5B%5D%2C%22animation%22%3A%7B%22version%22%3A1%2C%22duration%22%3A90%2C%22aspect%22%3A%2216%3A9%22%2C%22excluded%22%3A%5B%5D%2C%22tracks%22%3A%5B%7B%22target%22%3A%22card%3Aactor%22%2C%22property%22%3A%22x%22%2C%22keys%22%3A%5B%7B%22frame%22%3A0%2C%22value%22%3A-3%2C%22curve%22%3A%22smooth%22%7D%2C%7B%22frame%22%3A90%2C%22value%22%3A3%2C%22curve%22%3A%22hold%22%7D%5D%7D%2C%7B%22target%22%3A%22camera%22%2C%22property%22%3A%22px%22%2C%22keys%22%3A%5B%7B%22frame%22%3A0%2C%22value%22%3A0%2C%22curve%22%3A%22linear%22%7D%2C%7B%22frame%22%3A90%2C%22value%22%3A4%2C%22curve%22%3A%22hold%22%7D%5D%7D%2C%7B%22target%22%3A%22text%3Acaption%22%2C%22property%22%3A%22opacity%22%2C%22keys%22%3A%5B%7B%22frame%22%3A0%2C%22value%22%3A0%2C%22curve%22%3A%22linear%22%7D%2C%7B%22frame%22%3A30%2C%22value%22%3A1%2C%22curve%22%3A%22hold%22%7D%5D%7D%2C%7B%22target%22%3A%22effect%3Asparks%22%2C%22property%22%3A%22strength%22%2C%22keys%22%3A%5B%7B%22frame%22%3A0%2C%22value%22%3A0.2%2C%22curve%22%3A%22linear%22%7D%2C%7B%22frame%22%3A90%2C%22value%22%3A0.8%2C%22curve%22%3A%22hold%22%7D%5D%7D%2C%7B%22target%22%3A%22env%22%2C%22property%22%3A%22timeOfDay%22%2C%22keys%22%3A%5B%7B%22frame%22%3A0%2C%22value%22%3A%22day%22%2C%22curve%22%3A%22hold%22%7D%2C%7B%22frame%22%3A60%2C%22value%22%3A%22dusk%22%2C%22curve%22%3A%22hold%22%7D%5D%7D%5D%7D%2C%22env%22%3A%7B%22terrain%22%3A%22plain%22%2C%22weather%22%3A%22clear%22%2C%22timeOfDay%22%3A%22day%22%2C%22palette%22%3A%22ink%22%2C%22stageTextureMix%22%3A0.5%7D%2C%22camera%22%3A%7B%22px%22%3A0%2C%22py%22%3A12%2C%22pz%22%3A14%2C%22tx%22%3A0%2C%22ty%22%3A0%2C%22tz%22%3A0%2C%22fov%22%3A34%2C%22orbit%22%3Atrue%7D%2C%22texts%22%3A%5B%7B%22id%22%3A%22caption%22%2C%22text%22%3A%22%E7%99%BB%E5%9C%BA%22%2C%22x%22%3A50.0%2C%22y%22%3A16.0%2C%22fontFamily%22%3A%22Noto%20Serif%20SC%22%2C%22align%22%3A%22center%22%2C%22color%22%3A%22%23ffffff%22%2C%22opacity%22%3A1%2C%22visible%22%3Atrue%2C%22size%22%3A5.19%2C%22weight%22%3A700%2C%22fontId%22%3A%22noto-serif-sc%22%7D%5D%2C%22effects%22%3A%5B%7B%22id%22%3A%22sparks%22%2C%22effect%22%3A%22embers%22%2C%22strength%22%3A0.4%2C%22visible%22%3Atrue%7D%5D%2C%22playing%22%3Atrue%2C%22speed%22%3A1%2C%22selectedCardId%22%3Anull%2C%22showControls%22%3Atrue%2C%22scalePreset%22%3A1%7D%7D" download="舞台动画示例.json">下载可播放示例 ↓</a><a href="http://localhost:3300/api/simulator/schema">查看 JSON Schema</a></div><section id="edit"><h2>编辑一份存档</h2><ol><li>读取顶层 <code>state</code>。在 <code>cards</code>、<code>texts</code>、<code>effects</code> 中按实例的 <code>id</code> 找到目标。卡牌内容在 <code>card</code> 内，同一张牌可以在舞台上出现多次，轨道引用外层实例 ID。<code>libraryCards</code> 是待上场的素材。</li><li>要修改全程固定的属性，直接编辑对象上的基础值。要让属性随时间变化，在 <code>state.animation</code> 中编辑轨道。旧存档可加入下面的空时间轴。模拟器会自动保存属性面板的修改：已有轨道的属性写入当前帧，其他可动画属性在开启「自动打点」时创建轨道。</li><li>在 <code>tracks</code> 中按 <code>target + property</code> 查找轨道，缺少时新增。按 <code>frame</code> 更新或插入关键帧，并按帧号升序排列。保留其他轨道、对象、素材地址和未涉及的设置。</li><li>返回包含 <code>state</code> 的完整存档。新建场景时可以复制示例中的对象，给每个舞台实例一个稳定的 ID，再修改对应轨道。</li></ol><pre><code>{
+  "version": 1,
+  "duration": 90,
+  "aspect": "16:9",
+  "tracks": [],
+  "excluded": []
+}</code></pre><p>例如，指令是“把主角在第 3 秒的位置改成 X = 5”。在示例中找到 <code>card:actor</code> 的 <code>x</code> 轨道，将 <code>frame: 90</code> 对应的 <code>value</code> 改为 <code>5</code>。若要复制这段动作给另一张牌，只复制该轨道，替换其中的实例 ID。</p></section><section id="time"><h2>时间与过渡</h2><p>每秒 <!-- -->30<!-- --> 帧，帧号从 0 开始。1.5 秒是第 45 帧。<code>duration</code> 表示片尾的帧号；编排 3 秒动画写 <code>90</code>。末点超过原片尾时，载入存档会延长时间轴。移动末点或删除点后，如需缩短成片，应同时调整 <code>duration</code>。</p><dl><dt><code>linear</code></dt><dd>匀速插值。例如 X 从 −3 到 3，中点为 0。</dd><dt><code>smooth</code></dt><dd>缓入缓出，适用于卡牌移动、旋转和镜头推移。</dd><dt><code>hold</code></dt><dd>保持当前值，到下一关键帧才切换，适用于切镜、改字和更换天气。</dd></dl><p>过渡方式写在区间的<strong>起点</strong>。数值与颜色支持插值，颜色按 RGB 通道过渡。文字、枚举和布尔值在关键帧处切换。首点之前取对象的基础值；末点之后保持末值。若要从片头就开始移动，请明确写入第 0 帧。</p></section><section id="properties"><h2>对象与属性</h2><p>每条轨道控制一个属性。下面列出可直接写入 JSON 的属性名、单位和选项。颜色可写成 <code>#RGB</code>、<code>#RRGGBB</code> 或带 alpha 的 <code>#RRGGBBAA</code>。卡牌旋转值用弧度，90° 写作 <code>1.5707963268</code>；镜头视场角用度。</p><article id="target-camera"><h3>镜头<!-- --> <code>camera</code></h3><p>基础属性位置 <code>state.camera</code></p><p>用 px、py、pz 设置机位，tx、ty、tz 设置注视点。调整两组坐标可改变镜头角度；推近时缩短机位到注视点的距离，或减小 fov。</p><table><thead><tr><th>属性</th><th>含义</th><th>值与单位</th></tr></thead><tbody><tr><td><code>px</code></td><td>机位 X</td><td>数值<!-- --> · 舞台坐标单位</td></tr><tr><td><code>py</code></td><td>机位 Y</td><td>数值<!-- --> · 舞台坐标单位</td></tr><tr><td><code>pz</code></td><td>机位 Z</td><td>数值<!-- --> · 舞台坐标单位</td></tr><tr><td><code>tx</code></td><td>注视 X</td><td>数值<!-- --> · 舞台坐标单位</td></tr><tr><td><code>ty</code></td><td>注视 Y</td><td>数值<!-- --> · 舞台坐标单位</td></tr><tr><td><code>tz</code></td><td>注视 Z</td><td>数值<!-- --> · 舞台坐标单位</td></tr><tr><td><code>fov</code></td><td>视场角 (°)</td><td>数值<!-- --> · 度<!-- --> · 1 至 179</td></tr></tbody></table></article><article id="target-env"><h3>舞台环境<!-- --> <code>env</code></h3><p>基础属性位置 <code>state.env</code></p><table><thead><tr><th>属性</th><th>含义</th><th>值与单位</th></tr></thead><tbody><tr><td><code>terrain</code></td><td>地形</td><td>选项<div class="guide-module__-fpySq__options"><span><code>plain</code> 平原</span><span><code>ridge</code> 山岭</span><span><code>river</code> 江岸</span><span><code>sea</code> 海面</span><span><code>desert</code> 沙海</span><span><code>city</code> 城池</span></div></td></tr><tr><td><code>weather</code></td><td>天气</td><td>选项<div class="guide-module__-fpySq__options"><span><code>clear</code> 晴空</span><span><code>rain</code> 落雨</span><span><code>storm</code> 风雨</span><span><code>snow</code> 飞雪</span><span><code>fog</code> 浓雾</span><span><code>sand</code> 沙暴</span><span><code>embers</code> 余烬</span></div></td></tr><tr><td><code>timeOfDay</code></td><td>时段</td><td>选项<div class="guide-module__-fpySq__options"><span><code>dawn</code> 拂晓</span><span><code>day</code> 白昼</span><span><code>dusk</code> 黄昏</span><span><code>night</code> 长夜</span></div></td></tr><tr><td><code>palette</code></td><td>调色板</td><td>选项<div class="guide-module__-fpySq__options"><span><code>ink</code> 水墨</span><span><code>ember</code> 赤焰</span><span><code>jade</code> 青玉</span><span><code>gold</code> 鎏金</span><span><code>slate</code> 玄铁</span><span><code>violet</code> 紫夜</span></div></td></tr><tr><td><code>stageTexture</code></td><td>背景贴图</td><td>字符串</td></tr><tr><td><code>stageTextureMix</code></td><td>贴图强度</td><td>数值<!-- --> · 比例<!-- --> · 0 至 1</td></tr><tr><td><code>renderMode</code></td><td>显示模式</td><td>3d 为默认透视模式，2d 为正视 XY 平面的正交模式，卡面按贴图原色绘制。支持保持型关键帧。</td></tr><tr><td><code>exposureEV</code></td><td>保色提亮</td><td>0 至 3 EV，默认 0。按原有颜色比例提亮 3D 舞台，保护高光，支持关键帧和录制。</td></tr><tr><td><code>cameraFillEnabled</code></td><td>镜头补光</td><td>布尔值，默认关闭</td></tr><tr><td><code>cameraFillIntensity</code></td><td>补光强度</td><td>0 至 4，默认 1.5</td></tr><tr><td><code>cameraFillColor</code></td><td>补光颜色</td><td>十六进制 RGB，默认白色 #ffffff，可随关键帧过渡</td></tr></tbody></table></article><article id="target-card"><h3>卡牌<!-- --> <code>card:&lt;id&gt;</code></h3><p>基础属性位置 <code>state.cards[]</code></p><p><code>cardFx</code> 绑定到该卡牌，写入特效 ID 可切换，关键帧值 <code>null</code> 可清除。特效从对应关键帧开始计时。</p><table><thead><tr><th>属性</th><th>含义</th><th>值与单位</th></tr></thead><tbody><tr><td><code>x</code></td><td>位置 X</td><td>数值<!-- --> · 舞台坐标单位</td></tr><tr><td><code>y</code></td><td>位置 Y</td><td>数值<!-- --> · 舞台坐标单位</td></tr><tr><td><code>z</code></td><td>位置 Z</td><td>数值<!-- --> · 舞台坐标单位</td></tr><tr><td><code>rx</code></td><td>旋转 X</td><td>数值<!-- --> · 弧度</td></tr><tr><td><code>ry</code></td><td>旋转 Y</td><td>数值<!-- --> · 弧度</td></tr><tr><td><code>rz</code></td><td>旋转 Z</td><td>数值<!-- --> · 弧度</td></tr><tr><td><code>s</code></td><td>缩放</td><td>数值<!-- --> · 倍数<!-- --> · ≥ 0</td></tr><tr><td><code>o</code></td><td>透明度</td><td>数值<!-- --> · 比例<!-- --> · 0 至 1</td></tr><tr><td><code>cardFx</code></td><td>卡牌特效</td><td>选项<div class="guide-module__-fpySq__options"><span><code>focus-detail</code> 放大查看介绍</span><span><code>sand-sweep</code> 沙化</span><span><code>burn-away</code> 烧尽</span><span><code>devour</code> 噬尽</span><span><code>ice-shatter</code> 结冰破碎</span><span><code>blood-splash</code> 溅血</span><span><code>blood-flow</code> 流血</span><span><code>arrow-pierce</code> 中箭</span><span><code>blue-aura</code> 蓝焰斗气</span><span><code>rage-burst</code> 怒气爆发</span><span><code>black-blue-flame</code> 黑蓝色火焰</span><span><code>green-cyan-flame</code> 绿青色火焰</span><span><code>purple-red-flame</code> 紫红色火焰</span><span><code>white-gray-flame</code> 白灰色火焰</span><span><code>particle-dissolve</code> 粒子消散</span><span><code>ink-fade</code> 墨散</span><span><code>lamp-out</code> 灯尽</span><span><code>ebbing-tide</code> 潮退</span><span><code>falling-star</code> 星陨</span><span><code>snapped-strings</code> 断弦</span></div></td></tr></tbody></table></article><article id="target-text"><h3>文字<!-- --> <code>text:&lt;id&gt;</code></h3><p>基础属性位置 <code>state.texts[]</code></p><p>在文字对象上设置 <code>"clip": {"startFrame": 30, "endFrame": 90}</code>，文字会在第 1 秒出现，第 3 秒消失。省略 <code>clip</code> 时覆盖整个时间轴。文字的可见性、透明度等关键帧仍按时间轴的绝对帧号求值。录制使用同一显示区间。字号等尺寸按画面短边百分比（1–100）表达；旧存档的 <code>fontSize</code>(px) 与 0–1 的 x/y 会在读档时自动迁移。</p><table><thead><tr><th>属性</th><th>含义</th><th>值与单位</th></tr></thead><tbody><tr><td><code>text</code></td><td>内容</td><td>字符串</td></tr><tr><td><code>x</code></td><td>水平位置</td><td>数值<!-- --> · 画面宽度百分比，从左起<!-- --> · 0 至 100</td></tr><tr><td><code>y</code></td><td>垂直位置</td><td>数值<!-- --> · 画面高度百分比，从上起<!-- --> · 0 至 100</td></tr><tr><td><code>size</code></td><td>字号（画面短边 %）</td><td>数值<!-- --> · 短边百分比<!-- --> · 1 至 100</td></tr><tr><td><code>fontFamily</code></td><td>字体</td><td>字符串</td></tr><tr><td><code>weight</code></td><td>字重</td><td>数值<!-- --> · 100 至 900</td></tr><tr><td><code>fontId</code></td><td>字体 id</td><td>字符串<!-- --> · 对应字体库 12 款</td></tr><tr><td><code>direction</code></td><td>排版方向</td><td>选项<div class="guide-module__-fpySq__options"><span><code>horizontal</code> 横排</span><span><code>vertical</code> 竖排</span></div></td></tr><tr><td><code>letterSpacing</code></td><td>字间距（短边 %）</td><td>数值<!-- --> · −5 至 20</td></tr><tr><td><code>stroke</code> / <code>shadow</code> / <code>textBg</code></td><td>描边 / 阴影 / 底色</td><td>布尔值；颜色与尺寸字段见属性面板</td></tr><tr><td><code>align</code></td><td>对齐</td><td>选项<div class="guide-module__-fpySq__options"><span><code>left</code> 左</span><span><code>center</code> 中</span><span><code>right</code> 右</span></div></td></tr><tr><td><code>color</code></td><td>颜色</td><td>十六进制颜色</td></tr><tr><td><code>opacity</code></td><td>透明度</td><td>数值<!-- --> · 比例<!-- --> · 0 至 1</td></tr><tr><td><code>visible</code></td><td>可见</td><td>布尔值</td></tr></tbody></table></article><article id="target-effect"><h3>舞台特效<!-- --> <code>effect:&lt;id&gt;</code></h3><p>基础属性位置 <code>state.effects[]</code></p><p>用 <code>effect</code> 指定场景特效类型。<code>target</code> 值引用卡牌实例的原始 ID，例如 <code>actor</code>。清除绑定时在关键帧写 <code>null</code>。</p><table><thead><tr><th>属性</th><th>含义</th><th>值与单位</th></tr></thead><tbody><tr><td><code>effect</code></td><td>特效</td><td>选项<div class="guide-module__-fpySq__options"><span><code>rain</code> 下雨</span><span><code>storm</code> 暴风雨</span><span><code>fog</code> 雾气</span><span><code>snow</code> 下雪</span><span><code>fire</code> 战场火焰</span><span><code>embers</code> 余烬火星</span><span><code>smoke</code> 浓烟</span><span><code>dust</code> 沙尘</span><span><code>leaves</code> 落叶</span><span><code>motes</code> 光尘</span><span><code>lightning</code> 闪电</span><span><code>banners</code> 战旗</span></div></td></tr><tr><td><code>strength</code></td><td>强度</td><td>数值<!-- --> · 比例<!-- --> · 0 至 1</td></tr><tr><td><code>target</code></td><td>目标卡牌</td><td>选项<div class="guide-module__-fpySq__options"></div></td></tr><tr><td><code>color</code></td><td>颜色</td><td>十六进制颜色</td></tr><tr><td><code>visible</code></td><td>可见</td><td>布尔值</td></tr></tbody></table></article></section><section id="examples"><h2>动画示例</h2><p>以下片段来自同一份可播放存档，每段都是 <code>state.animation.tracks</code> 数组中的一条轨道。它们共用一个播放头。</p><h3>卡牌平移，同时移动镜头</h3><p>主角从 X = −3 移到 X = 3，镜头向右平移并继续看向舞台中央。第 45 帧卡牌 X 为 0，镜头 X 为 2。</p><pre><code>{
+  "target": "card:actor",
+  "property": "x",
+  "keys": [
+    { "frame": 0, "value": -3, "curve": "smooth" },
+    { "frame": 90, "value": 3, "curve": "hold" }
+  ]
+}</code></pre><pre><code>{
+  "target": "camera",
+  "property": "px",
+  "keys": [
+    { "frame": 0, "value": 0, "curve": "linear" },
+    { "frame": 90, "value": 4, "curve": "hold" }
+  ]
+}</code></pre><h3>文字淡入、余烬增强和黄昏切换</h3><p>标题在第 1 秒完全显现；余烬在 3 秒内逐渐增强；环境在第 2 秒切换到黄昏。</p><pre><code>{
+  "target": "text:caption",
+  "property": "opacity",
+  "keys": [
+    { "frame": 0, "value": 0, "curve": "linear" },
+    { "frame": 30, "value": 1, "curve": "hold" }
+  ]
+}</code></pre><pre><code>{
+  "target": "effect:sparks",
+  "property": "strength",
+  "keys": [
+    { "frame": 0, "value": 0.2, "curve": "linear" },
+    { "frame": 90, "value": 0.8, "curve": "hold" }
+  ]
+}</code></pre><pre><code>{
+  "target": "env",
+  "property": "timeOfDay",
+  "keys": [
+    { "frame": 0, "value": "day", "curve": "hold" },
+    { "frame": 60, "value": "dusk", "curve": "hold" }
+  ]
+}</code></pre><details><summary>展开完整 JSON 存档示例</summary><pre><code data-example-json="true">{
+  "title": "登场 · 三秒示例",
+  "state": {
+    "cards": [
+      {
+        "id": "actor",
+        "card": {
+          "id": "hero",
+          "name": "主角",
+          "kind": "person"
+        },
+        "x": -3,
+        "y": 2,
+        "z": 0,
+        "rx": 0,
+        "ry": 0,
+        "rz": 0,
+        "s": 1,
+        "o": 1,
+        "selected": false
+      }
+    ],
+    "libraryCards": [],
+    "animation": {
+      "version": 1,
+      "duration": 90,
+      "aspect": "16:9",
+      "excluded": [],
+      "tracks": [
+        {
+          "target": "card:actor",
+          "property": "x",
+          "keys": [
+            {
+              "frame": 0,
+              "value": -3,
+              "curve": "smooth"
+            },
+            {
+              "frame": 90,
+              "value": 3,
+              "curve": "hold"
+            }
+          ]
+        },
+        {
+          "target": "camera",
+          "property": "px",
+          "keys": [
+            {
+              "frame": 0,
+              "value": 0,
+              "curve": "linear"
+            },
+            {
+              "frame": 90,
+              "value": 4,
+              "curve": "hold"
+            }
+          ]
+        },
+        {
+          "target": "text:caption",
+          "property": "opacity",
+          "keys": [
+            {
+              "frame": 0,
+              "value": 0,
+              "curve": "linear"
+            },
+            {
+              "frame": 30,
+              "value": 1,
+              "curve": "hold"
+            }
+          ]
+        },
+        {
+          "target": "effect:sparks",
+          "property": "strength",
+          "keys": [
+            {
+              "frame": 0,
+              "value": 0.2,
+              "curve": "linear"
+            },
+            {
+              "frame": 90,
+              "value": 0.8,
+              "curve": "hold"
+            }
+          ]
+        },
+        {
+          "target": "env",
+          "property": "timeOfDay",
+          "keys": [
+            {
+              "frame": 0,
+              "value": "day",
+              "curve": "hold"
+            },
+            {
+              "frame": 60,
+              "value": "dusk",
+              "curve": "hold"
+            }
+          ]
+        }
+      ]
+    },
+    "env": {
+      "terrain": "plain",
+      "weather": "clear",
+      "timeOfDay": "day",
+      "palette": "ink",
+      "stageTextureMix": 0.5
+    },
+    "camera": {
+      "px": 0,
+      "py": 12,
+      "pz": 14,
+      "tx": 0,
+      "ty": 0,
+      "tz": 0,
+      "fov": 34,
+      "orbit": true
+    },
+    "texts": [
+      {
+        "id": "caption",
+        "text": "登场",
+        "x": 50,
+        "y": 16,
+        "size": 5.2,
+        "fontId": "noto-serif-sc",
+        "fontFamily": "Noto Serif SC",
+        "weight": 700,
+        "align": "center",
+        "color": "#ffffff",
+        "opacity": 1,
+        "visible": true
+      }
+    ],
+    "effects": [
+      {
+        "id": "sparks",
+        "effect": "embers",
+        "strength": 0.4,
+        "visible": true
+      }
+    ],
+    "playing": true,
+    "speed": 1,
+    "selectedCardId": null,
+    "showControls": true,
+    "scalePreset": 1
+  }
+}</code></pre></details></section><section id="export"><h2>录制选择</h2><p>用 <code>state.speed</code> 设置播放倍速。录制默认跟随播放，播放倍速为 0 时按 1× 录制。可用正数 <code>state.animation.recordingSpeed</code> 单独指定录制倍速。例如 90 帧动画按 2× 录制约为 1.5 秒，按 0.5× 约为 6 秒。关键帧仍按每秒 30 帧编排。</p><p>用 <code>aspect</code> 选择横屏 <code>16:9</code> 或竖屏 <code>9:16</code>。<code>excluded</code> 保存录制时排除的对象，空数组会录入全部对象。</p><pre><code>"excluded": ["env", "text:caption"]</code></pre><p>这会在成片中隐藏舞台背景和标题。镜头始终按关键帧播放。录制选择随 JSON 保存，在模拟器点击「录制动画」即可生成视频。</p></section><section id="check"><h2>检查与预览</h2><p>完整 JSON 用于说明存档结构；在模拟器点「载入存档」，从浮层选择已有存档后，可拖到第 45 帧核对中间姿态，再点「保存到项目」另存。若 Agent 需要自动检查，可使用以下同源地址。</p><ul><li><a href="http://localhost:3300/api/simulator/capabilities">查询全部属性和特效目录</a>。也可以单独<a href="http://localhost:3300/api/simulator/capabilities?target=camera">查询镜头属性</a>，target 可取 camera、card、text、env 或 effect。</li><li><a href="http://localhost:3300/api/simulator/schema">存档 JSON Schema</a> 可供编辑器补全和结构检查。<a href="http://localhost:3300/api/simulator/example">完整示例 JSON</a> 包含五类轨道。</li><li><code>POST <!-- -->/api/simulator/validate</code>，以 <code>application/json</code> 提交整份存档。成功返回 <code>{"valid":true,"issues":[]}</code>；字段或引用无效时返回 HTTP 422，<code>issues[].path</code> 定位到待修改的字段。此操作只检查数据。</li><li>需要存到当前模拟器服务时，将同一份 JSON 提交至 <code>POST /api/simulator-saves</code>。省略顶层 <code>id</code> 会创建新存档，指定已有 <code>id</code> 会更新对应存档。<code>GET /api/simulator-saves/<!-- -->{id}</code> 可取回完整内容。</li></ul></section></main></div></div></body></html>

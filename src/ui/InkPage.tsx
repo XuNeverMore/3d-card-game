@@ -39,6 +39,8 @@ export function InkPage() {
   const toasts = useToast((s) => s.items);
 
   const series = INK_SERIES.find((s) => s.id === seriesId) ?? INK_SERIES[0];
+  /** 固定配色的系列（如大漠流沙）不吃全局配色，调色控件置灰 */
+  const locked = Boolean(series.fixedColor);
   const config = useMemo<InkArtConfig>(() => ({
     series: series.id,
     variant: variantId,
@@ -140,18 +142,32 @@ export function InkPage() {
           {/* 参数 */}
           <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'flex-end', paddingBottom: 14, borderBottom: '1px solid var(--line-soft)' }}>
             <div className="field" style={{ minWidth: 150, margin: 0 }}>
-              <div className="field-label">配色</div>
-              <select value={palette} onChange={(e) => { setPalette(e.target.value as PaletteId); setCustomColor(''); }}>
-                {PALETTES.map((p) => <option key={p} value={p}>{PALETTE_LABEL[p]}</option>)}
+              <div className="field-label">配色{locked ? '（固定）' : ''}</div>
+              <select
+                value={locked ? '__fixed' : palette}
+                disabled={locked}
+                style={locked ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+                onChange={(e) => { setPalette(e.target.value as PaletteId); setCustomColor(''); }}
+              >
+                {locked
+                  ? <option value="__fixed">自带沙漠配色</option>
+                  : PALETTES.map((p) => <option key={p} value={p}>{PALETTE_LABEL[p]}</option>)}
               </select>
             </div>
             <div className="field" style={{ minWidth: 150, margin: 0 }}>
               <div className="field-label">自定义主色（可选）</div>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <input type="color" value={customColor || baseColorOf(config)} style={{ width: 42, height: 32, padding: 2, cursor: 'pointer' }}
-                  onChange={(e) => setCustomColor(e.target.value)} />
-                <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{customColor || '跟随预设'}</span>
-                {customColor && <button className="btn small ghost" onClick={() => setCustomColor('')}>重置</button>}
+                <input
+                  type="color"
+                  value={locked ? series.fixedColor : (customColor || baseColorOf(config))}
+                  disabled={locked}
+                  style={{ width: 42, height: 32, padding: 2, cursor: locked ? 'not-allowed' : 'pointer', opacity: locked ? 0.55 : 1 }}
+                  onChange={(e) => setCustomColor(e.target.value)}
+                />
+                <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+                  {locked ? '该插画配色固定' : customColor || '跟随预设'}
+                </span>
+                {!locked && customColor && <button className="btn small ghost" onClick={() => setCustomColor('')}>重置</button>}
               </div>
             </div>
             <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, cursor: 'pointer', paddingBottom: 8 }}>

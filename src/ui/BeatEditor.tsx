@@ -4,6 +4,7 @@ import {
   POSE_META, WEATHER_META, WEATHERS, type Beat, type BeatType, type CardPose,
 } from '../core/schema';
 import { beatLabel } from './beatLabel';
+import { hiddenFxIds, useFxTrash } from '../fx/fxTrash';
 
 interface Props { beat: Beat }
 
@@ -27,6 +28,9 @@ export function BeatEditor({ beat }: Props) {
   const selectCard = useStudio((s) => s.selectCard);
   const set = (p: Record<string, unknown>) => patchBeat(beat.id, p as Partial<Beat>);
   const cards = project?.deck.cards ?? [];
+  // 已删除（假删）的特效不再出现在「特效类型」下拉里
+  useFxTrash();
+  const hidden = hiddenFxIds();
 
   const changeType = (type: BeatType) => {
     const base = { id: beat.id, duration: beat.duration, transition: beat.transition, caption: beat.caption };
@@ -204,7 +208,7 @@ export function BeatEditor({ beat }: Props) {
           <div className="field">
             <div className="field-label">类型</div>
             <select value={beat.effect} onChange={(e) => set({ effect: e.target.value as never })}>
-              {EFFECTS.map((e) => <option key={e} value={e}>{EFFECT_META[e].label} · {EFFECT_META[e].kind}</option>)}
+              {EFFECTS.filter((e) => !hidden.has(e)).map((e) => <option key={e} value={e}>{EFFECT_META[e].label} · {EFFECT_META[e].kind}</option>)}
             </select>
             <div className="hint">{EFFECT_META[beat.effect].hint}</div>
           </div>

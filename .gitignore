@@ -9,6 +9,8 @@ tests/__screenshots__/
 preview/
 /public/audio/chibi/*.mp3
 /chibi_b02_preview.mp3
+/.tmp/*
+!/.tmp/.gitkeep
 
 # Next.js
 .next/

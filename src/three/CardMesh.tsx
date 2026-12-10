@@ -15,11 +15,15 @@ import { FrameBusContext } from './bus';
 import { cardSize, drawCard } from '../cards/cardArt';
 import { transport } from '../player';
 import { useStudio } from '../store';
-import { BURN_AWAY_ID, DEVOUR_ID, isExitFx, type CardFxId } from '../fx/catalog';
+import { ARC_LIGHT_ID, BURN_AWAY_ID, DEVOUR_ID, SAND_SWEEP_ID, isExitFx, type CardFxId } from '../fx/catalog';
+import { explicitFxParams, resolveFxParams, type FxParamValues } from '../fx/params';
+import { useFxDefaults } from '../fx/fxDefaults';
 import { CardExit } from './CardExit';
 import { DevouredCard } from './DevouredCard';
 import { BurningCard } from './BurningCard';
 import { CardFxAura } from './CardFxAura';
+import { ArcLightSlash } from './ArcLightSlash';
+import { SandSweptCard } from './SandSweptCard';
 
 const W = CARD_W;
 const H = CARD_H;
@@ -33,10 +37,17 @@ interface CardMeshProps {
   instanceId?: string;
   /** 是否显示卡牌外侧的荧光叠加层；模拟器可关闭，避免出现附着的半透明区域 */
   showGlow?: boolean;
+  unlit?: boolean;
   /** 独立的卡牌自身特效，来自 src/fx/catalog.ts 的 CARD_FX */
   cardFx?: CardFxId;
   cardFxPaused?: boolean;
   cardFxOpacity?: number;
+  /** 卡牌特效速度倍率（1 = 原速） */
+  cardFxSpeed?: number;
+  /** 卡牌特效自定义颜色（hex，如沙化沙粒色；缺省由组件用默认色） */
+  cardFxColor?: string;
+  /** 卡牌特效可调参数（key 见 src/fx/params.ts）；缺省项用保存的默认值补齐 */
+  cardFxParams?: FxParamValues;
   cardFxReplayKey?: number;
   palette: PaletteId;
   hovered: boolean;
@@ -49,9 +60,20 @@ interface CardMeshProps {
   focusPose: { x: number; y: number; z: number; rx: number; ry: number; s: number; glow: number } | null;
 }
 
-export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaused = false, cardFxOpacity = 1, cardFxReplayKey, palette, hovered, selected, onHover, onSelect, onInfo, focusPose }: CardMeshProps) {
+export function CardMesh({ card, instanceId, showGlow = true, unlit = false, cardFx, cardFxPaused = false, cardFxOpacity = 1, cardFxSpeed = 1, cardFxColor, cardFxParams, cardFxReplayKey, palette, hovered, selected, onHover, onSelect, onInfo, focusPose }: CardMeshProps) {
   const frameBus = useContext(FrameBusContext);
+  const savedFxDefaults = useFxDefaults();
   const exitFx = cardFx && isExitFx(cardFx) ? cardFx : undefined;
+  const sandSweep = cardFx === SAND_SWEEP_ID;
+  // 最终参数：卡片显式值 > 旧的单字段（速度/颜色）> 用户保存的默认值 > 参数表默认值。
+  // 旧存档只有 cardFxSpeed/cardFxColor，这里并进同一套参数，渲染组件无需再分支。
+  const fxParams = useMemo<FxParamValues>(() => {
+    if (!cardFx) return {};
+    const explicit = explicitFxParams(cardFxParams, cardFxSpeed, cardFxColor);
+    return resolveFxParams(cardFx, explicit, savedFxDefaults);
+  }, [cardFx, cardFxParams, cardFxSpeed, cardFxColor, savedFxDefaults]);
+  // 退场与沙化都要替换卡面本体：由各自的组件提供几何与材质
+  const replacesBody = Boolean(exitFx) || sandSweep;
   const group = useRef<THREE.Group>(null);
   // 讲解位姿也要插值，否则从时间轴切到讲解的瞬间卡片会瞬移
   const focused = useRef({ active: false, t: 0 });
@@ -159,6 +181,11 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
   }, [frontTex, backTex, sideMat]);
 
   const mats = useMemo(() => {
+    if (unlit) {
+      const edge = new THREE.MeshBasicMaterial({color:'#20201c', fog:false});
+      return [edge, edge, edge, edge, new THREE.MeshBasicMaterial({map:frontTex, fog:false}),
+        new THREE.MeshBasicMaterial({map:backTex, fog:false})];
+    }
     const front = new THREE.MeshStandardMaterial({
       map: frontTex, roughness: 0.42, metalness: 0.18, transparent: false,
       emissive: new THREE.Color('#000000'), emissiveIntensity: 0,
@@ -168,11 +195,12 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
     const back = new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.6, metalness: 0.2, fog: false });
     // 材质顺序: +x, -x, +y, -y, +z, -z
     return [sideMat, sideMat, sideMat, sideMat, front, back];
-  }, [frontTex, backTex, sideMat]);
+  }, [frontTex, backTex, sideMat, unlit]);
   useEffect(() => () => {
     mats[4].dispose();
     mats[5].dispose();
-  }, [mats]);
+    if (unlit) mats[0].dispose();
+  }, [mats, unlit]);
 
   // 圆角实体卡：同一 ExtrudeGeometry 的 +Z/-Z 两个端面分别使用正/背卡贴图，圆角半径沿用牌库卡面比例。
   const geometry = useMemo(() => {
@@ -314,23 +342,25 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
     g.position.y += floatY;
     g.scale.setScalar(s * pulse);
 
-    const front = mats[4] as THREE.MeshStandardMaterial;
+    const front = mats[4];
     const glow = view.glow + ((want?.glow ?? view.glow) - view.glow) * k;
     // 只在悬停/选中时给一点点自发光（提亮但不发灰）。
     // 以前讲解时 emissiveIntensity 会加到 0.35，等于在整张卡面上蒙一层浅金——
     // 那正是「放大后发灰、发白、边缘发糊」的根源；发光交给荧光边缘去做。
     const targetEmissive = (hovered ? 0.1 : 0) + (selected ? 0.05 : 0);
-    front.emissive.set('#8a6f3f');
-    front.emissiveIntensity += (targetEmissive - front.emissiveIntensity) * (frameBus.timelineDriven ? 1 : Math.min(1, dt * 6));
+    if (front instanceof THREE.MeshStandardMaterial) {
+      front.emissive.set('#8a6f3f');
+      front.emissiveIntensity += (targetEmissive - front.emissiveIntensity) * (frameBus.timelineDriven ? 1 : Math.min(1, dt * 6));
+    }
     const alpha = focusPose ? 1 : view.o;
     for (let i = 0; i < 4; i++) {
-      const m = mats[i] as THREE.MeshStandardMaterial;
+      const m = mats[i];
       m.transparent = alpha < 0.99;
       m.opacity = alpha;
     }
     front.transparent = alpha < 0.99;
     front.opacity = alpha;
-    const bm = mats[5] as THREE.MeshStandardMaterial;
+    const bm = mats[5];
     bm.transparent = alpha < 0.99;
     bm.opacity = alpha;
 
@@ -383,9 +413,9 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
   return (
     <group ref={group}>
       <mesh
-        key={exitFx ? 'exit' : 'solid'}
-        geometry={exitFx ? undefined : geometry}
-        material={exitFx ? undefined : mats}
+        key={replacesBody ? 'fx-body' : 'solid'}
+        geometry={replacesBody ? undefined : geometry}
+        material={replacesBody ? undefined : mats}
         castShadow
         receiveShadow
         onPointerOver={handleOver}
@@ -401,14 +431,19 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
           onInfo(instanceId ?? card.id);
         }}
       >
-        {cardFx === BURN_AWAY_ID && <BurningCard key={cardFxReplayKey} paused={cardFxPaused} opacity={cardFxOpacity} />}
-        {cardFx === DEVOUR_ID && <DevouredCard key={cardFxReplayKey} paused={cardFxPaused} opacity={cardFxOpacity} />}
+        {cardFx === BURN_AWAY_ID && <BurningCard key={cardFxReplayKey} paused={cardFxPaused} opacity={cardFxOpacity} params={fxParams} />}
+        {cardFx === DEVOUR_ID && <DevouredCard key={cardFxReplayKey} paused={cardFxPaused} opacity={cardFxOpacity} params={fxParams} />}
+        {sandSweep && (
+          <SandSweptCard key={`sand-${cardFxReplayKey ?? 0}`} unlit={unlit} front={frontTex} back={backTex}
+            paused={cardFxPaused} opacity={cardFxOpacity} params={fxParams} />
+        )}
+        {cardFx === ARC_LIGHT_ID && <ArcLightSlash key={cardFxReplayKey} paused={cardFxPaused} opacity={cardFxOpacity} params={fxParams} />}
         {exitFx && (
-          <CardExit key={`${exitFx}-${cardFxReplayKey ?? 0}`} effect={exitFx} front={frontTex} back={backTex}
-            name={renderCard.name} styleId={styleId} paused={cardFxPaused} opacity={cardFxOpacity} />
+          <CardExit key={`${exitFx}-${cardFxReplayKey ?? 0}`} unlit={unlit} effect={exitFx} front={frontTex} back={backTex}
+            name={renderCard.name} styleId={styleId} paused={cardFxPaused} opacity={cardFxOpacity} params={fxParams} />
         )}
       </mesh>
-      {cardFx && cardFx !== BURN_AWAY_ID && cardFx !== DEVOUR_ID && !isExitFx(cardFx) && <CardFxAura key={`${cardFx}-${cardFxReplayKey ?? 0}`} effect={cardFx} paused={cardFxPaused} opacity={cardFxOpacity} />}
+      {cardFx && cardFx !== BURN_AWAY_ID && cardFx !== DEVOUR_ID && cardFx !== SAND_SWEEP_ID && cardFx !== ARC_LIGHT_ID && !isExitFx(cardFx) && <CardFxAura key={`${cardFx}-${cardFxReplayKey ?? 0}`} effect={cardFx} paused={cardFxPaused} opacity={cardFxOpacity} params={fxParams} />}
 
       {/* 可选荧光边缘叠加层；舞台模拟器关闭此层，避免卡面上出现半透明附着区域 */}
       {showGlow && (

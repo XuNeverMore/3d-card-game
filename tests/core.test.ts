@@ -360,9 +360,29 @@ describe('录制合成器（字幕 / 标题卡要真的进画面）', () => {
 });
 
 describe('程序插画主题', () => {
+  it('水墨远山随舞台时间流动，回到同一帧可以复现画面', async () => {
+    const { createCanvas } = await import('@napi-rs/canvas');
+    const { paintStage, presetById } = await import('../src/cards/stageArt');
+    const preset = presetById('ink-wash')!;
+    expect(preset.animated).toBe(true);
+    const canvas = createCanvas(320, 180);
+    const ctx = canvas.getContext('2d');
+    const render = (seconds: number) => {
+      paintStage(ctx as unknown as CanvasRenderingContext2D, preset, canvas.width, canvas.height, seconds);
+      return Buffer.from(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
+    };
+    const first = render(0);
+    const later = render(4);
+    expect(later.equals(first)).toBe(false);
+    expect(render(4).equals(later)).toBe(true);
+    expect(render(0).equals(first)).toBe(true);
+  });
+
   it('主题列表：水墨山水只留原版，另有战后战场', async () => {
     const { INK_SERIES } = await import('../src/cards/inkArt');
-    expect(INK_SERIES.map((s) => s.id)).toEqual(['ink-wash', 'ink-battlefield']);
+    const { STAGE_PRESETS } = await import('../src/cards/stageArt');
+    const expected = new Set(['ink-wash', 'ink-battlefield', ...STAGE_PRESETS.map(preset => preset.series)]);
+    expect(INK_SERIES.map(s => s.id).sort()).toEqual([...expected].sort());
     expect(INK_SERIES[0].variants.map((v) => v.id)).toEqual(['distant']);
     const battle = INK_SERIES[1].variants[0];
     expect(battle.id).toBe('aftermath');
@@ -385,6 +405,24 @@ describe('程序插画主题', () => {
     const lums: number[] = [];
     for (let i = 0; i < row.length; i += 4) lums.push(row[i]);
     expect(Math.max(...lums) - Math.min(...lums)).toBeGreaterThan(30); // 戟杆与墨岸有明暗层次
+  });
+
+  it('大漠流沙是固定配色：换 palette 或自定义主色都不改画面', async () => {
+    const { createCanvas } = await import('@napi-rs/canvas');
+    const { drawInkArt } = await import('../src/cards/inkArt');
+    const render = (cfg: { series: string; variant: string; palette: string; animated?: boolean; customColor?: string }) => {
+      const canvas = createCanvas(240, 135);
+      const ctx = canvas.getContext('2d');
+      drawInkArt(ctx, cfg as never, { w: 240, h: 135, phase: 1.2, frame: 'scene' });
+      return Buffer.from(ctx.getImageData(0, 0, 240, 135).data);
+    };
+    const base = render({ series: 'desert-dunes', variant: 'default', palette: 'gold', animated: true });
+    // 沙漠自带固定配色：换配色 / 自定义主色都不能改变它
+    expect(render({ series: 'desert-dunes', variant: 'default', palette: 'ink', animated: true }).equals(base)).toBe(true);
+    expect(render({ series: 'desert-dunes', variant: 'default', palette: 'ember', customColor: '#2f6d8a', animated: true }).equals(base)).toBe(true);
+    // 对照：水墨远山仍然跟随配色
+    const wash = (palette: string) => render({ series: 'ink-wash', variant: 'distant', palette, animated: true });
+    expect(wash('ink').equals(wash('ember'))).toBe(false);
   });
 });
 
@@ -507,9 +545,24 @@ describe('卡面绘制（图为主体 / 边框盖在上面 / 简介收进 ⓘ）
     // 上下内边距变大 → 印章框更高
     const taller = sealBox({ nameSealPadY: 0.03 });
     expect(taller.maxY - taller.minY).toBeGreaterThan(def.maxY - def.minY);
-    // 左右内边距变大 → 印文缩小 → 印章框变矮
-    const smaller = sealBox({ nameSealPadX: 0.03 });
-    expect(smaller.maxY - smaller.minY).toBeLessThan(def.maxY - def.minY);
+    // 左右内边距变大 → 印章框变宽（向左扩），不再把印文缩小
+    const wider = sealBox({ nameSealPadX: 0.03 });
+    expect(wider.minX).toBeLessThan(def.minX);
+
+    // 直接断言布局：内边距只影响留白，字号与字距只由印文样式决定
+    const { nameSealLayout } = await import('../src/cards/cardArt');
+    const { DEFAULT_NAME_SEAL_TEXT } = await import('../src/core/schema');
+    const base = nameSealLayout(w, h, {}, '曹操', false);
+    const padded = nameSealLayout(w, h, { nameSealPadX: 0.03, nameSealPadY: 0.03 }, '曹操', false);
+    expect(padded.font).toBe(base.font);
+    expect(padded.spacing).toBe(base.spacing);
+    expect(padded.w).toBeGreaterThan(base.w);
+    expect(padded.h).toBeGreaterThan(base.h);
+    const scaled = nameSealLayout(w, h, {
+      nameSealText: { ...DEFAULT_NAME_SEAL_TEXT, size: 12, letterSpacing: 2 },
+    }, '曹操', false);
+    expect(scaled.font).toBeGreaterThan(base.font);
+    expect(scaled.spacing).toBeGreaterThan(base.spacing);
   });
 });
 
@@ -583,12 +636,18 @@ describe('牌库作为卡牌数据的唯一真相来源', () => {
         ],
       },
     ] as never);
-    const { loadDeckStyles, resolveStyleId, resolveCardArt } = await import('../src/three/cardTexture');
+    // 卡面只从卡面样式渲染：没有 styleId 的卡落到默认样式「通用」
+    const styleSpy = vi.spyOn(api, 'listStyles').mockResolvedValue([
+      { id: 'style-generic', name: '通用' },
+      { id: 'style-ink', name: '玄黑漆' },
+    ] as never);
+    const { loadDeckStyles, resolveStyleId, resolveCardArt, getDefaultStyleId } = await import('../src/three/cardTexture');
     await loadDeckStyles();
+    expect(getDefaultStyleId()).toBe('style-generic');
     expect(resolveStyleId({ id: 'caocao' })).toBe('style-library');
     expect(resolveStyleId({ id: 'caocao', styleId: 'style-own' })).toBe('style-library');
-    expect(resolveStyleId({ id: 'plain' })).toBeUndefined();
-    expect(resolveStyleId({ id: 'missing' })).toBeUndefined();
+    expect(resolveStyleId({ id: 'plain' })).toBe('style-generic');
+    expect(resolveStyleId({ id: 'missing' })).toBe('style-generic');
 
     const projectCard = {
       id: 'caocao', kind: 'person', name: '项目曹操', summary: '项目简介', portrait: '/own.png',
@@ -608,6 +667,17 @@ describe('牌库作为卡牌数据的唯一真相来源', () => {
     expect(plain.summary).toBe('项目简介');
     expect(resolveCardArt({ id: 'missing', kind: 'person', name: '未知' } as never).portrait).toBeUndefined();
     spy.mockRestore();
+    styleSpy.mockRestore();
+  });
+});
+
+describe('卡面只从卡面样式渲染', () => {
+  it('默认样式取「通用」，没有「通用」时取第一条', async () => {
+    const { pickDefaultCardStyleId } = await import('../src/core/schema');
+    expect(pickDefaultCardStyleId([{ id: 'b', name: '玄黑漆' }, { id: 'a', name: '通用' }])).toBe('a');
+    expect(pickDefaultCardStyleId([{ id: 'b', name: '玄黑漆' }])).toBe('b');
+    expect(pickDefaultCardStyleId([])).toBeUndefined();
+    expect(pickDefaultCardStyleId(null)).toBeUndefined();
   });
 });
 

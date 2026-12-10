@@ -168,6 +168,59 @@ vec4 exitFrame(vec2 uv, float p) {
 }
 `;
 
+const shatter = `
+varying float vCut;
+varying float vTilt;
+vec4 exitFrame(vec2 uv, float p) {
+  vec4 card = cardAt(uv);
+  float radius = length((uv - vec2(0.41, 0.67)) * metric);
+  float front = mix(-0.05, 1.65, smoothstep(0.035, 0.33, p));
+  float cracked = 1.0 - smoothstep(front - 0.025, front + 0.025, radius);
+  float seam = 1.0 - smoothstep(0.001, 0.004, vCut);
+  float glint = exp(-abs(vCut - 0.0045) * 610.0);
+  card.rgb *= 1.0 - 0.83 * seam * cracked;
+  card.rgb += vec3(0.74, 0.86, 0.99) * cracked * (0.52 * glint + 0.18 * pow(vTilt, 6.0));
+  card.a *= 1.0 - smoothstep(0.82, 1.0, p);
+  return card;
+}
+`;
+
+// 斩断：刀光过后牌面沿刃口裂成两半，上半被挑飞、下半坠下，刃口先亮后冷。
+const blade = `
+vec4 exitFrame(vec2 uv, float p) {
+  vec2 d = (uv - 0.5) * metric;
+  vec2 nrm = normalize(vec2(0.55, 0.84));
+  float side = dot(d, nrm);
+  float upper = step(0.0, side);
+  float split = smoothstep(0.06, 0.42, p);
+  float fall = smoothstep(0.22, 1.0, p);
+
+  // 两半朝刃口两侧错开，再各自下坠 / 上抛
+  vec2 off = nrm * (upper * 2.0 - 1.0) * (0.006 + 0.075 * split * split);
+  off.y += mix(-0.62 * fall * fall, 0.16 * fall - 0.30 * fall * fall, upper);
+  off.x += (upper * 2.0 - 1.0) * 0.10 * fall * fall;
+
+  // 绕刃口轻微翻面，露出纸背
+  float spin = (upper * 2.0 - 1.0) * 0.22 * fall;
+  float cs = cos(spin), sn = sin(spin);
+  vec2 local = d - off;
+  vec2 src = vec2(cs * local.x + sn * local.y, -sn * local.x + cs * local.y);
+  if (step(0.0, dot(src, nrm)) != upper) return vec4(0.0);
+
+  vec4 card = cardAt(0.5 + src / metric);
+  card.a *= 1.0 - smoothstep(0.62, 1.0, p);
+  // 切痕只能落在牌面上，否则会变成穿出卡边的白线
+  float mask = smoothstep(0.0, 0.02, card.a);
+
+  // 刃口先亮后冷：一道白金色切痕，随后收成暗缝。
+  float cut = exp(-abs(side) * 240.0) * (1.0 - smoothstep(0.10, 0.32, p)) * mask;
+  card = over(card, vec3(1.0, 0.93, 0.76), cut * 0.95);
+  float seam = exp(-abs(side) * 900.0) * smoothstep(0.06, 0.16, p);
+  card.rgb = mix(card.rgb, vec3(0.05, 0.04, 0.03), seam * 0.75);
+  return card;
+}
+`;
+
 const effects: Record<ExitFxId, string> = {
   'particle-dissolve': dissolveField + `
     vec4 exitFrame(vec2 uv, float p) {
@@ -183,6 +236,7 @@ const effects: Record<ExitFxId, string> = {
   `,
   'ink-fade': ink, 'lamp-out': lamp, 'ebbing-tide': tide,
   'falling-star': stars, 'snapped-strings': strings,
+  shatter, 'blade-cut': blade,
 };
 
 export function exitShader(effect: ExitFxId) {

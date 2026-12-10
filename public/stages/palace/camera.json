@@ -1,0 +1,12 @@
+{
+  "duration": 12,
+  "cameraHeight": 2.9,
+  "horizon": 283,
+  "focalLength": 650,
+  "keys": [
+    { "time": 0, "x": -44, "z": 0 },
+    { "time": 1, "x": -44, "z": 0 },
+    { "time": 9, "x": 0, "z": 0 },
+    { "time": 12, "x": 0, "z": 2.4 }
+  ]
+}

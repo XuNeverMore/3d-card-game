@@ -49,6 +49,8 @@ export interface CardStyleArt {
   nameSealPadX?: number;
   /** 印文到印章上下边框的内边距（卡宽比例） */
   nameSealPadY?: number;
+  /** 印文样式：复用文字编辑器「文本」页的属性（无动画） */
+  nameSealText?: import('../core/schema').NameSealText;
 }
 
 export interface CardArtOptions {
@@ -70,9 +72,11 @@ import { CARD_ASPECT, CARD_TEX_W, CARD_TEX_H, CARD_CORNER_RATIO, CARD_INNER_TOP,
 import {
   DEFAULT_NAME_SEAL_INSET,
   DEFAULT_NAME_SEAL_PAD_X, DEFAULT_NAME_SEAL_PAD_Y, MIN_NAME_SEAL_PAD, MAX_NAME_SEAL_PAD,
+  normalizeNameSealText,
   type BackPresetId,
   type InkArtConfig,
 } from '../core/schema';
+import { parseColor } from '../lib/color/convert';
 import { drawInkArt, DEFAULT_INK, INK_SERIES } from './inkArt';
 import { paintBackEmblem } from './backArt';
 
@@ -207,14 +211,20 @@ export function nameSealLayout(
 ) {
   const padX = W * clampNum(style?.nameSealPadX, MIN_NAME_SEAL_PAD, MAX_NAME_SEAL_PAD, DEFAULT_NAME_SEAL_PAD_X);
   const padY = W * clampNum(style?.nameSealPadY, MIN_NAME_SEAL_PAD, MAX_NAME_SEAL_PAD, DEFAULT_NAME_SEAL_PAD_Y);
-  const w = W * 0.1; // 印章宽度
+  // 印文样式独立于内边距：padX/padY 只加留白，字号与字距只由 text 决定
+  const text = normalizeNameSealText(style?.nameSealText);
+  const unit = W / 100; // 卡面短边即卡宽
+  const font = Math.max(4, unit * text.size);
+  const spacing = unit * text.letterSpacing;
   const chars = [...name];
-  const maxH = H * 0.3;
-  // 印文宽度受左右内边距约束，高度受上下内边距与最大高度约束
-  let font = Math.floor(w - padX * 2);
-  font = Math.min(font, Math.floor((maxH - padY * 2) / Math.max(1, chars.length)));
-  font = Math.max(8, font);
-  const h = font * chars.length + padY * 2;
+  const count = Math.max(1, chars.length);
+  const vertical = text.direction === 'vertical';
+  // 竖排按一列逐字下移，横排按一行逐字右移；卡名没有换行
+  const blockW = vertical ? font : Math.max(1, count * font + spacing * (count - 1));
+  const blockH = vertical ? Math.max(1, count * font + spacing * (count - 1)) : font * 1.25;
+  // 基础框维持旧版默认观感；文字本身变大才撑开，内边距只负责加白边
+  const w = Math.max(W * 0.1, blockW + padX * 2);
+  const h = Math.max(W * 0.16, blockH + padY * 2);
   // 按内金线定位：留白由样式控制，两值相等时右上留白一致（默认值即相等）
   // 程序化边框的内金线是四边等距的 W*0.028，与素材不同，分开处理
   const innerTop = hasFrameImage ? W * CARD_INNER_TOP : Math.max(6, W * 0.028);
@@ -232,6 +242,7 @@ export function nameSealLayout(
     x,
     y,
     w, h, font, padX, padY, insetX, insetY, innerTop, innerRight, maxInsetX, maxInsetY,
+    text, spacing, blockW, blockH,
   };
 }
 
@@ -267,6 +278,7 @@ export function drawCard(
 ) {
   const { w: W, h: H } = cardSize(opts.width ?? 1024);
   const serif = fonts?.serif ?? '"Noto Serif SC", "Songti SC", serif';
+  const sans = fonts?.sans ?? '"Noto Sans SC", "PingFang SC", sans-serif';
   const rand = rng(hash(card.id + card.name));
   const palette = opts.palette ?? 'ink';
   const [kindA, kindB] = card.color ? [card.color, shade(card.color, -0.62)] : KIND_TINT[card.kind] ?? KIND_TINT.person;
@@ -319,7 +331,7 @@ export function drawCard(
       w: artW, h: artH,
       phase: opts.phase ?? 0,
       seed: hash(card.id + card.name),
-      glyph: card.name.slice(0, 1),
+      glyph: card.name.length <= 2 ? card.name : card.name.slice(0, 1),
       seal: '史',
       frame: 'card',
     });
@@ -385,17 +397,65 @@ export function drawCard(
   ctx.lineWidth = Math.max(1, W * 0.002);
   ctx.stroke();
 
-  // 竖排姓名：逐字居中，从上往下
+  // 印文：全部属性来自文字编辑器「文本」页，按卡面短边百分比换算；
+  // 描边 / 阴影 / 底色与文字编辑器同语义，但这里不带任何动画。
+  const t = seal.text;
+  const unit = W / 100;
+  const fallback = t.fontId === 'noto-serif-sc' ? serif : sans;
+  const italic = t.fontVariant === 'italic' ? 'italic ' : '';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `700 ${seal.font}px ${serif}`;
-  ctx.fillStyle = '#f7e6cf';
-  ctx.shadowColor = 'rgba(0,0,0,.65)';
-  ctx.shadowBlur = W * 0.008;
+  ctx.font = `${italic}${t.weight} ${seal.font.toFixed(2)}px "${t.fontFamily}", ${fallback}`;
+
+  // 文字块在印章内的落点：竖排 align 表示上/中/下，横排表示左/中/右
+  const innerW = Math.max(0, seal.w - seal.padX * 2);
+  const innerH = Math.max(0, seal.h - seal.padY * 2);
+  const vertical = t.direction === 'vertical';
+  const freeX = innerW - seal.blockW;
+  const freeY = innerH - seal.blockH;
+  const alignOffset = (free: number) => t.align === 'left' ? 0 : t.align === 'right' ? free : free / 2;
+  const textX = vertical
+    ? seal.x + (seal.w - seal.blockW) / 2
+    : seal.x + seal.padX + alignOffset(freeX);
+  const textY = vertical
+    ? seal.y + seal.padY + alignOffset(freeY)
+    : seal.y + (seal.h - seal.blockH) / 2;
+
+  if (t.textBg) {
+    const bgPadX = unit * t.textBgPadding;
+    const bgPadY = bgPadX * 0.6;
+    ctx.fillStyle = t.textBgColor;
+    roundRect(ctx, textX - bgPadX, textY - bgPadY,
+      seal.blockW + bgPadX * 2, seal.blockH + bgPadY * 2, unit * t.textBgRadius);
+    ctx.fill();
+  }
+  if (t.shadow) {
+    const c = parseColor(t.shadowColor);
+    const alpha = Math.max(0, Math.min(100, t.shadowOpacity)) / 100;
+    ctx.shadowColor = `rgba(${c.r}, ${c.g}, ${c.b}, ${(c.a * alpha).toFixed(2)})`;
+    ctx.shadowOffsetX = unit * t.shadowX;
+    ctx.shadowOffsetY = unit * t.shadowY;
+    ctx.shadowBlur = unit * t.shadowBlur;
+  }
+  ctx.fillStyle = t.color;
+  const hasStroke = t.stroke;
+  if (hasStroke) {
+    ctx.strokeStyle = t.strokeColor;
+    ctx.lineWidth = Math.max(0.1, unit * t.strokeWidth);
+    ctx.lineJoin = 'round';
+  }
+  const step = seal.font + seal.spacing;
+  const shadowColor = ctx.shadowColor;
   sealChars.forEach((ch, i) => {
-    ctx.fillText(ch, seal.x + seal.w / 2, seal.y + seal.padY + seal.font * (i + 0.5));
+    const x = vertical ? textX + seal.font / 2 : textX + seal.font / 2 + i * step;
+    const y = vertical ? textY + seal.font / 2 + i * step : textY + seal.blockH / 2;
+    if (hasStroke) {
+      ctx.shadowColor = 'transparent';
+      ctx.strokeText(ch, x, y);
+      ctx.shadowColor = shadowColor;
+    }
+    ctx.fillText(ch, x, y);
   });
-  ctx.shadowBlur = 0;
   ctx.restore();
 
   /* ---------------- 4. 右下角装饰物 ---------------- */

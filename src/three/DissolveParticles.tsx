@@ -30,7 +30,7 @@ const vertexShader = `
       return;
     }
     float t = age / life;
-    float facing = sign(dot(modelViewMatrix[2].xyz, -modelViewMatrix[3].xyz));
+    float facing = sign(isOrthographic ? modelViewMatrix[2].z : dot(modelViewMatrix[2].xyz, -modelViewMatrix[3].xyz));
     vec4 pigment = facing >= 0.0 ? texture2D(uFront, source) : texture2D(uBack, vec2(1.0 - source.x, source.y));
     float angle = 6.28318 * aSeed.y;
     float sway = sin(9.0 * source.y + 6.0 * t + angle * 0.32);
@@ -44,7 +44,7 @@ const vertexShader = `
     gl_Position = projectionMatrix * mv;
     float scale = length(modelViewMatrix[0].xyz);
     float diameter = mix(0.006, 0.024, aSeed.z * aSeed.z) * (1.0 - 0.65 * t);
-    gl_PointSize = max(1.0, diameter * scale * uPixelScale * projectionMatrix[1][1] / max(0.001, -mv.z));
+    gl_PointSize = max(1.0, diameter * scale * uPixelScale * projectionMatrix[1][1] / (isOrthographic ? 1.0 : max(0.001, -mv.z)));
     vColor = pigment.rgb * (1.02 + 0.35 * aSeed.z) + vec3(0.016, 0.014, 0.012);
     vFade = pigment.a * smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.36, 1.0, t));
   }

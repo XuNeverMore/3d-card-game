@@ -1,0 +1,16 @@
+.control {
+  display: inline-grid;
+  grid-template-columns: minmax(2rem, 1fr) minmax(3rem, 5.5em);
+  align-items: center;
+  gap: .35rem;
+  min-width: 0;
+  width: 100%;
+}
+.control input[type=range], .control input[type=number] {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
+}
+.control input[type=range] { cursor: pointer; padding: 0; accent-color: var(--gold); }
+.control input[type=number] { font-variant-numeric: tabular-nums; }

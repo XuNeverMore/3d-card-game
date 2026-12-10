@@ -20,7 +20,11 @@ export async function POST(req: Request) {
     id,
     title: typeof body.title === 'string' ? body.title.slice(0, 120) : '舞台模拟器存档',
     automatic: Boolean(body.automatic),
+    folder: typeof body.folder === 'string' ? body.folder.slice(0, 80) : undefined,
+    description: typeof body.description === 'string' ? body.description.slice(0, 2000) : undefined,
     state: body.state,
   });
-  return NextResponse.json({ id: record.id, title: record.title, updatedAt: record.updatedAt });
+  return NextResponse.json({
+    id: record.id, title: record.title, description: record.description ?? '', updatedAt: record.updatedAt,
+  });
 }

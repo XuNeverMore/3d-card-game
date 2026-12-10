@@ -14,6 +14,7 @@ import type { Card, CardStyle } from '../core/schema';
 import {
   DEFAULT_NAME_SEAL_INSET,
   DEFAULT_NAME_SEAL_PAD_X, DEFAULT_NAME_SEAL_PAD_Y, MIN_NAME_SEAL_PAD, MAX_NAME_SEAL_PAD,
+  DEFAULT_NAME_SEAL_TEXT, normalizeNameSealText,
 } from '../core/schema';
 import { api } from '../api';
 import {
@@ -21,6 +22,8 @@ import {
   nameSealLayout, decorationLayout, type CardStyleArt,
 } from '../cards/cardArt';
 import { BrandHome } from './BrandHome';
+import { TextStyleFields } from '@/components/text-editor/TextStyleFields';
+import { ensureFont } from '../lib/fonts/ensure-font';
 import { toast, useToast } from './toast';
 
 type Slot = 'frontFrame' | 'back' | 'decoration';
@@ -41,6 +44,7 @@ const nameSealOf = (s: CardStyle) => ({
   insetY: s.nameSeal?.insetY ?? DEFAULT_NAME_SEAL_INSET,
   padX: s.nameSeal?.padX ?? DEFAULT_NAME_SEAL_PAD_X,
   padY: s.nameSeal?.padY ?? DEFAULT_NAME_SEAL_PAD_Y,
+  text: normalizeNameSealText(s.nameSeal?.text),
 });
 
 /** 把样式里的数值项摊平成绘制/布局用的参数（不含图片） */
@@ -53,6 +57,7 @@ const artMetricsOf = (s: CardStyle): CardStyleArt => ({
   nameSealInsetY: s.nameSeal?.insetY,
   nameSealPadX: s.nameSeal?.padX,
   nameSealPadY: s.nameSeal?.padY,
+  nameSealText: s.nameSeal?.text,
 });
 
 function loadImage(url?: string): Promise<HTMLImageElement | null> {
@@ -173,14 +178,21 @@ export function StylesPage() {
       if (cancelled) return;
       setFrameReady(!!frame);
       setDecoAspect(deco ? deco.naturalHeight / deco.naturalWidth : null);
-      const fc = frontRef.current?.getContext('2d');
-      if (fc) drawCard(fc, SAMPLE_CARD, {
-        image: portrait,
-        style: {
-          ...artMetricsOf(current),
-          frame, decoration: current.decoration?.visible ? deco : null,
-        },
-      });
+      const paint = () => {
+        const fc = frontRef.current?.getContext('2d');
+        if (fc) drawCard(fc, SAMPLE_CARD, {
+          image: portrait,
+          style: {
+            ...artMetricsOf(current),
+            frame, decoration: current.decoration?.visible ? deco : null,
+          },
+        });
+      };
+      paint();
+      // 印文字体按需加载：首帧先用兜底字形，字体到位后再重画一次
+      const sealText = nameSealOf(current).text;
+      void ensureFont(sealText.fontId, sealText.fontFamily, sealText.weight, sealText.fontVariant)
+        .then((loaded) => { if (loaded && !cancelled) paint(); });
     })();
     return () => { cancelled = true; };
   }, [current, previewImage, loadCached]);
@@ -376,9 +388,10 @@ export function StylesPage() {
   const previewW = PREVIEW_W;
   const previewH = cardSize(previewW).h;
   const cursor = !draft ? 'default' : dragging ? 'grabbing' : hover ? 'grab' : 'default';
+  const sealText = current ? nameSealOf(current).text : null;
 
   return (
-    <main className="library-page">
+    <main className="library-page styles-page">
       <div className="modal-head">
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <BrandHome />
@@ -387,7 +400,7 @@ export function StylesPage() {
         </div>
       </div>
 
-      <div style={{ padding: '10px 20px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', borderBottom: '1px solid var(--line-soft)' }}>
+      <div className="styles-toolbar" style={{ padding: '10px 20px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', borderBottom: '1px solid var(--line-soft)' }}>
         <button className="btn small primary" disabled={busy || !!draft} onClick={() => {
           setDraft({
             id: '', name: '新样式',
@@ -395,6 +408,7 @@ export function StylesPage() {
             nameSeal: {
               insetX: DEFAULT_NAME_SEAL_INSET, insetY: DEFAULT_NAME_SEAL_INSET,
               padX: DEFAULT_NAME_SEAL_PAD_X, padY: DEFAULT_NAME_SEAL_PAD_Y,
+              text: { ...DEFAULT_NAME_SEAL_TEXT },
             },
           });
           setCreating(true);
@@ -405,9 +419,9 @@ export function StylesPage() {
         <Link className="btn small" href="/library">前往牌库</Link>
       </div>
 
-      <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '240px 1fr', gap: 20 }}>
+      <div className={`modal-body styles-body ${draft ? 'editing' : ''}`} style={{ display: 'grid', gridTemplateColumns: '240px 1fr', gap: 20 }}>
         {/* 样式列表 */}
-        <aside style={{ borderRight: '1px solid var(--line-soft)', paddingRight: 14 }}>
+        <aside className="styles-side" style={{ borderRight: '1px solid var(--line-soft)', paddingRight: 14 }}>
           <div className="field-label">样式列表 ({styles.length})</div>
           {styles.map((s) => (
             <button key={s.id} className={`btn small ${s.id === selectedId ? 'active' : ''}`}
@@ -423,11 +437,11 @@ export function StylesPage() {
         </aside>
 
         {/* 预览 + 编辑 */}
-        <section>
+        <section className="styles-main">
           {current ? (
             <>
               {/* 当前样式的操作：跟随样式本身，不再挂到页面顶部 */}
-              <div style={{
+              <div className="styles-heading" style={{
                 display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
                 paddingBottom: 10, marginBottom: 12, borderBottom: '1px solid var(--line-soft)',
               }}>
@@ -443,14 +457,14 @@ export function StylesPage() {
                 {previewImage && <button className="btn small ghost" disabled={busy} onClick={() => setPreviewImage(null)}>恢复默认预览</button>}
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+              <div className="styles-subhead" style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
                 <span className="hint" style={{ marginTop: 0 }}>正面框 · 右下角装饰物 · 姓名印章</span>
                 <div className="spacer" />
                 <Link className="btn small" href="/backs">去编辑卡背</Link>
               </div>
 
-
-                <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
+              <div className="styles-edit">
+                <div className="styles-preview">
                   <figure style={{ margin: 0 }}>
                     <div style={{ position: 'relative', width: previewW, height: previewH }}>
                       <canvas
@@ -481,8 +495,9 @@ export function StylesPage() {
                       {draft ? '拖动卡面虚线框调整印章 / 装饰物位置' : '正面预览'}
                     </figcaption>
                   </figure>
+                </div>
 
-                  <div style={{ flex: 1, minWidth: 240 }}>
+                  <div className="styles-props">
                     <div className="field">
                       <div className="field-label">样式名称</div>
                       {draft
@@ -540,14 +555,41 @@ export function StylesPage() {
                           </div>
                         );
                       })}
+                      <div className="hint" style={{ marginTop: 2 }}>内边距只改印章留白，不影响字号与字间距。</div>
+
+                      {/* 印文样式：与文字编辑器「文本」页共用同一组属性，这里不提供动画 */}
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line-soft)' }}>
+                        <div className="field-label">印文样式（复用文字编辑器 · 无动画）</div>
+                        {draft && sealText ? (
+                          <TextStyleFields
+                            value={sealText}
+                            unitLabel="卡面短边"
+                            onChange={(patch) => setDraft({
+                              ...draft,
+                              nameSeal: {
+                                ...nameSealOf(draft),
+                                text: normalizeNameSealText({ ...sealText, ...patch }),
+                              },
+                            })}
+                          />
+                        ) : (
+                          <div className="hint" style={{ marginTop: 0 }}>
+                            {sealText
+                              ? `${sealText.fontFamily} · 字号 卡面短边 ${sealText.size}% · 字间距 ${sealText.letterSpacing}%`
+                              : '点「编辑当前样式」可调整印文'}
+                          </div>
+                        )}
+                      </div>
+
                       {draft && (
                         <button className="btn small ghost" onClick={() => setDraft({
                           ...draft,
                           nameSeal: {
                             insetX: DEFAULT_NAME_SEAL_INSET, insetY: DEFAULT_NAME_SEAL_INSET,
                             padX: DEFAULT_NAME_SEAL_PAD_X, padY: DEFAULT_NAME_SEAL_PAD_Y,
+                            text: { ...DEFAULT_NAME_SEAL_TEXT },
                           },
-                        })}>恢复默认位置与内边距</button>
+                        })}>恢复默认位置、内边距与印文样式</button>
                       )}
                     </div>
 
@@ -569,14 +611,6 @@ export function StylesPage() {
                   </div>
                 </div>
 
-              {draft && (
-                <div style={{ display: 'flex', gap: 8, marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--line-soft)' }}>
-                  <button className="btn small primary" disabled={busy} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button>
-                  <button className="btn small" disabled={busy} onClick={cancelEdit}>取消</button>
-                  <span className="hint" style={{ marginTop: 6 }}>改动保存后立即生效</span>
-                </div>
-              )}
-
               {!draft && selected && (
                 <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--line-soft)' }}>
                   <button className="btn small danger" disabled={busy} onClick={() => void remove()}>删除此样式</button>
@@ -588,6 +622,15 @@ export function StylesPage() {
           )}
         </section>
       </div>
+
+      {/* 编辑态操作常驻页面底部，不随右侧属性滚动 */}
+      {draft && (
+        <div className="styles-footer">
+          <button className="btn small primary" disabled={busy} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button>
+          <button className="btn small" disabled={busy} onClick={cancelEdit}>取消</button>
+          <span className="hint" style={{ marginTop: 6 }}>改动保存后立即生效</span>
+        </div>
+      )}
 
       <div className="toast-wrap">{toasts.map((item) => <div className="toast" key={item.id}>{item.text}</div>)}</div>
     </main>

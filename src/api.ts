@@ -28,6 +28,13 @@ export const api = {
       body: JSON.stringify(media),
     });
   },
+  /** 按卡牌 ID 改名；同名卡（不同时期）靠 ID 区分，不按名称定位 */
+  async renameCard(deckId: string, cardId: string, name: string) {
+    return req<DeckRecord>(`/api/decks/${encodeURIComponent(deckId)}/cards/${encodeURIComponent(cardId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    });
+  },
   async listProjects() {
     return req<ProjectSummary[]>('/api/projects');
   },
@@ -43,16 +50,72 @@ export const api = {
   async listSimulatorSaves() {
     return req<SimulatorSaveSummary[]>('/api/simulator-saves');
   },
+  async listSimulatorSaveFolders() {
+    return req<string[]>('/api/simulator-save-folders');
+  },
+  async createSimulatorSaveFolder(name: string) {
+    return req<string[]>('/api/simulator-save-folders', { method: 'POST', body: JSON.stringify({ name }) });
+  },
+  async moveSimulatorSave(id: string, folder: string) {
+    return req<{ id: string; folder: string; updatedAt: string }>(`/api/simulator-saves/${encodeURIComponent(id)}`, {
+      method: 'PATCH', body: JSON.stringify({ folder }),
+    });
+  },
+  /** 只改存档元信息（标题 / 说明 / 文件夹），不动舞台 state */
+  async updateSimulatorSave(id: string, patch: { title?: string; description?: string; folder?: string }) {
+    return req<{ id: string; title: string; description: string; folder: string; updatedAt: string }>(
+      `/api/simulator-saves/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+    );
+  },
   async getSimulatorSave(id: string) {
     return req<SimulatorSaveRecord>(`/api/simulator-saves/${encodeURIComponent(id)}`);
   },
-  async saveSimulatorSave(save: { id?: string; title?: string; automatic?: boolean; state: unknown }) {
-    return req<{ id: string; title: string; updatedAt: string }>('/api/simulator-saves', {
-      method: 'POST', body: JSON.stringify(save),
+  async saveSimulatorSave(save: {
+    id?: string; title?: string; description?: string; automatic?: boolean; state: unknown;
+  }, keepalive = false) {
+    return req<{ id: string; title: string; description?: string; updatedAt: string }>('/api/simulator-saves', {
+      method: 'POST', body: JSON.stringify(save), keepalive,
     });
   },
   async deleteSimulatorSave(id: string) {
     return req<{ ok: boolean }>(`/api/simulator-saves/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  /* ------------------------------ 模板（存档的一种） ------------------------------ */
+  async listTemplates(trashed = false) {
+    return req<TemplateSummary[]>(`/api/templates${trashed ? '?trashed=1' : ''}`);
+  },
+  async getTemplate(id: string) {
+    return req<TemplateRecord>(`/api/templates/${encodeURIComponent(id)}`);
+  },
+  /** 从一份模拟器 state 创建模板，或把已有存档升级为模板 */
+  async createTemplate(body: { title?: string; state?: unknown; fromSaveId?: string; folder?: string }) {
+    return req<{ id: string; title: string; updatedAt: string }>('/api/templates', {
+      method: 'POST', body: JSON.stringify(body),
+    });
+  },
+  async updateTemplate(id: string, patch: { title?: string; folder?: string; state?: unknown }) {
+    return req<{ id: string; title: string; updatedAt: string }>(`/api/templates/${encodeURIComponent(id)}`, {
+      method: 'PATCH', body: JSON.stringify(patch),
+    });
+  },
+  /** 假删除：移入回收站（可通过 restoreTemplate 还原） */
+  async trashTemplate(id: string) {
+    return req<{ ok: boolean }>(`/api/templates/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  async restoreTemplate(id: string) {
+    return req<{ ok: boolean }>(`/api/templates/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+  },
+  /** 彻底删除（不可恢复） */
+  async purgeTemplate(id: string) {
+    return req<{ ok: boolean }>(`/api/templates/${encodeURIComponent(id)}/purge`, { method: 'DELETE' });
+  },
+  /** 复制模板为一份新的普通存档，返回新存档 id（模板本体不变） */
+  async copyTemplate(id: string, title?: string) {
+    return req<{ id: string; title: string }>(`/api/templates/${encodeURIComponent(id)}/copy`, {
+      method: 'POST', body: JSON.stringify({ title }),
+    });
   },
   async samples() {
     return req<SampleSummary[]>('/api/samples');
@@ -94,6 +157,18 @@ export const api = {
   async applyStyle(id: string) {
     return req<{ decks: number; cards: number }>(`/api/card-styles/${encodeURIComponent(id)}/apply`, { method: 'POST' });
   },
+  /* 回收站：软删除（假删）记录统一存 data/trash/ 下 */
+  async listTrashEffects() {
+    return req<{ items: TrashedFx[] }>('/api/trash/effects');
+  },
+  async trashFx(entry: { id: string; label?: string; group?: string }) {
+    return req<{ items: TrashedFx[] }>('/api/trash/effects', { method: 'POST', body: JSON.stringify(entry) });
+  },
+  async restoreFx(id: string) {
+    return req<{ restored: boolean; items: TrashedFx[] }>(
+      `/api/trash/effects?id=${encodeURIComponent(id)}`, { method: 'DELETE' },
+    );
+  },
   /* 卡背（与卡面样式独立，一套卡背归属一个势力） */
   async listBackStyles() {
     return req<BackStyle[]>('/api/back-styles');
@@ -118,6 +193,14 @@ export const api = {
 /** 卡面样式直接用核心数据模型的类型，避免两处定义漂移（卡背预设等字段都在 schema 里） */
 export type { CardStyle };
 import type { CardStyle, BackStyle } from './core/schema';
+
+/** 回收站里的一条记录（data/trash/effects.json） */
+export interface TrashedFx {
+  id: string;
+  label: string;
+  group: string;
+  deletedAt: string;
+}
 
 export interface DeckRecord {
   id: string;
@@ -157,9 +240,28 @@ export interface SimulatorSaveSummary {
   updatedAt: string;
   cardCount: number;
   automatic: boolean;
+  folder: string;
+  /** 'save'（默认）= 普通存档；'template' = 可复用模板 */
+  kind?: 'save' | 'template';
+  /** 模板是否被假删除（在回收站里） */
+  trashed?: boolean;
+  /** 从模板复制出的存档记录其来源模板 id */
+  sourceTemplateId?: string;
+  /** 存档说明：模拟器顶部点标题弹出的浮层展示的就是这段文字 */
+  description?: string;
 }
 
 export interface SimulatorSaveRecord extends SimulatorSaveSummary {
+  state: import('./simulator/types').SimulatorState;
+  createdAt: string;
+}
+
+/** 模板摘要：与存档共用一份底层记录，只是 kind='template' */
+export interface TemplateSummary extends SimulatorSaveSummary {
+  kind: 'template';
+}
+
+export interface TemplateRecord extends TemplateSummary {
   state: import('./simulator/types').SimulatorState;
   createdAt: string;
 }
