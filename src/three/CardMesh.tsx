@@ -15,9 +15,8 @@ import { frameBus } from './bus';
 import { cardSize, drawCard } from '../cards/cardArt';
 import { transport } from '../player';
 import { useStudio } from '../store';
-import { Html } from '@react-three/drei';
-import { EffectPreview } from '../fx/EffectPreview';
 import type { CardFxId } from '../fx/catalog';
+import { CardFxAura } from './CardFxAura';
 
 const W = CARD_W;
 const H = CARD_H;
@@ -379,7 +378,6 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
       <mesh
         geometry={geometry}
         material={mats}
-        visible={!cardFx}
         castShadow
         receiveShadow
         onPointerOver={handleOver}
@@ -395,30 +393,8 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
           onInfo(instanceId ?? card.id);
         }}
       />
-      {/* 卡牌自身特效来自 CARD_FX；特效组件在同一世界位姿显示，并替代普通卡面以避免双层重影 */}
-      {cardFx && (
-        <Html
-          transform
-          position={[0, 0, THICK / 2 + 0.002]}
-          distanceFactor={10}
-          zIndexRange={[16777271, 16777200]}
-          pointerEvents="auto"
-        >
-          <div
-            className="sim-card-fx-frame is-card-fx"
-            style={{
-              width: 280,
-              height: 158,
-              overflow: 'visible',
-              containerType: 'size',
-              ['--fx-card-height' as string]: '93.6px',
-              transform: 'translate(-50%, -50%)',
-            }}
-          >
-            <EffectPreview id={cardFx} card={card} paused={cardFxPaused} cardSize={59} />
-          </div>
-        </Html>
-      )}
+      {/* 特效只在卡牌轮廓外发射；CardMesh 正反面始终正常绘制，背面与牌库卡背一致 */}
+      {cardFx && <CardFxAura effect={cardFx} paused={cardFxPaused} />}
 
       {/* 可选荧光边缘叠加层；舞台模拟器关闭此层，避免卡面上出现半透明附着区域 */}
       {showGlow && (
