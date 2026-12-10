@@ -133,6 +133,8 @@ export function SimulatorControls({
   } = rest;
 
   const [tab, setTab] = useState<SimTab>('cards');
+  // 牌库选择展开/收起
+  const [libraryPickerOpen, setLibraryPickerOpen] = useState(false);
 
   const selectedCard = state.cards.find((c) => c.id === state.selectedCardId);
 
@@ -148,6 +150,8 @@ export function SimulatorControls({
 
   const handleAddFromLibrary = useCallback((c: Card) => {
     addToLibrary(c);
+    // 加入菜单后收起牌库选择，避免重复误触
+    setLibraryPickerOpen(false);
   }, [addToLibrary]);
 
   const handleDragToStage = useCallback((c: SimCard) => {
@@ -165,18 +169,8 @@ export function SimulatorControls({
   const libraryCards = state.libraryCards;
   const stageCards = state.cards;
 
-  /* ==================== 环境 tab 内容 ==================== */
-
-  /* ==================== 运镜 tab 内容 ==================== */
-
-  /* ==================== 特效 tab 内容 ==================== */
-
-  /* ==================== 文字 tab 内容 ==================== */
-
   return (
-    <div
-      className="sim-controls"
-    >
+    <div className="sim-controls">
       <div className="sim-controls-header">
         <h2 className="sim-controls-title">舞台模拟器</h2>
         <button
@@ -203,7 +197,7 @@ export function SimulatorControls({
         ))}
       </div>
 
-      {/* ===== 卡牌：菜单库 + 舞台列表 ===== */}
+      {/* ===== 卡牌：牌库导入 + 菜单库 + 舞台列表 ===== */}
       {tab === 'cards' && (
         <section className="sim-section sim-section-cards">
           <div className="sim-section-head">卡牌 · 从牌库导入</div>
@@ -230,10 +224,58 @@ export function SimulatorControls({
             </button>
           </div>
 
+          {/* 牌库选择：从牌库挑卡牌加入菜单 */}
+          <div className="sim-library-picker-wrap">
+            <button
+              className="btn small"
+              onClick={() => { setLibraryPickerOpen(!libraryPickerOpen); void loadLibrary(); }}
+              disabled={importingFromLibrary}
+            >
+              {libraryPickerOpen ? '收起牌库' : '从牌库导入'}
+              {importingFromLibrary ? '（加载中…）' : ''}
+            </button>
+            {libraryPickerOpen && (
+              <div className="sim-library-picker">
+                {libraryError && <div className="library-error">{libraryError}</div>}
+                {decksById.size === 0 && !importingFromLibrary && (
+                  <div className="library-empty">牌库暂无卡牌，点击“从牌库导入”加载</div>
+                )}
+                {Array.from(decksById.values()).map((g) => (
+                  <div key={g.deckId} className="library-deck-group">
+                    <div className="library-deck-title">{g.deckTitle}</div>
+                    <div className="library-card-grid">
+                      {g.cards.map((c) => (
+                        <div
+                          key={c.id}
+                          className="library-card-item"
+                          onClick={() => handleAddFromLibrary(c)}
+                          title={c.name}
+                        >
+                          <div className="library-card-item-thumb">
+                            {c.portrait ? (
+                              <img
+                                src={c.portrait}
+                                alt={c.name}
+                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                              />
+                            ) : (
+                              <span style={{ fontSize: 20, color: 'var(--gold)' }}>〓</span>
+                            )}
+                          </div>
+                          <div className="library-card-item-name">{c.name}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="sim-card-columns">
             {/* 左：菜单卡牌库（小图，可拖入舞台） */}
             <div className="sim-card-panel">
-              <div className="sim-panel-title">牌库卡牌（拖入舞台）</div>
+              <div className="sim-panel-title">菜单卡牌库（拖入舞台）</div>
               <div className="sim-library-grid">
                 {libraryCards.map((c) => (
                   <div
@@ -256,27 +298,19 @@ export function SimulatorControls({
                           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                         />
                       ) : (
-                        <span style={{ fontSize: 26, color: 'var(--gold)' }}>〓</span>
+                        <span style={{ fontSize: 22, color: 'var(--gold)' }}>〓</span>
                       )}
                     </div>
                     <div className="sim-library-card-name">{c.card.name}</div>
                   </div>
                 ))}
                 {libraryCards.length === 0 && (
-                  <div className="sim-empty">菜单暂无卡牌，点击下方“从牌库导入”添加</div>
+                  <div className="sim-empty">菜单暂无卡牌，从上面的牌库挑一张加入</div>
                 )}
               </div>
-              <button
-                className="btn small"
-                onClick={() => { void loadLibrary(); }}
-                disabled={importingFromLibrary}
-              >
-                {importingFromLibrary ? '加载牌库中…' : '从牌库导入'}
-              </button>
-              {libraryError && <div className="library-error">{libraryError}</div>}
             </div>
 
-            {/* 右：舞台上的卡牌（可移除、调缩放） */}
+            {/* 右：舞台上的卡牌（可移除） */}
             <div className="sim-card-panel">
               <div className="sim-panel-title">舞台上的卡牌</div>
               <div className="sim-card-list">
@@ -295,7 +329,7 @@ export function SimulatorControls({
                           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                         />
                       ) : (
-                        <span style={{ fontSize: 20, color: 'var(--gold)' }}>〓</span>
+                        <span style={{ fontSize: 18, color: 'var(--gold)' }}>〓</span>
                       )}
                     </div>
                     <div className="sim-card-item-name">{c.card.name}</div>
