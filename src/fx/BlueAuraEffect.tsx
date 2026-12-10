@@ -35,8 +35,9 @@ float fbm(vec2 p) {
 }
 
 void main() {
-  vec2 pixel = vUv * vec2(768.0, 432.0);
-  vec2 local = pixel - vec2(384.0, 216.0);
+  // 拉高特效画框但卡面尺寸不变：上/下预留额外透明区域，火舌与粒子自然淡出而不撞到画布边缘。
+  vec2 pixel = vUv * vec2(768.0, 560.0);
+  vec2 local = pixel - vec2(384.0, 280.0);
   vec2 cardUv = local / vec2(224.0, 336.0) + 0.5;
   vec2 distanceToCard = abs(local) - vec2(112.0, 168.0);
   float distance = length(max(distanceToCard, 0.0)) + min(max(distanceToCard.x, distanceToCard.y), 0.0);
@@ -99,7 +100,7 @@ export function BlueAuraEffect({ card, paused = false, className = '', color = '
     const host = hostRef.current;
     if (!host) return;
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false });
-    renderer.setSize(768, 432);
+    renderer.setSize(768, 560);
     renderer.setClearColor(0, 0);
     renderer.domElement.setAttribute('role', 'img');
     renderer.domElement.setAttribute('aria-label', `${card.name} ${color === 'rage' ? '怒气爆发' : '蓝焰斗气'}特效`);

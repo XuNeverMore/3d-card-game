@@ -168,8 +168,40 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
     mats[5].dispose();
   }, [mats]);
 
-  // 卡牌板：宽 W、高 H、厚 THICK，正面朝 +Z（材质槽 4）。
-  const geometry = useMemo(() => new THREE.BoxGeometry(W, H, THICK, 1, 1, 1), []);
+  // 圆角实体卡：同一 ExtrudeGeometry 的 +Z/-Z 两个端面分别使用正/背卡贴图，圆角半径沿用牌库卡面比例。
+  const geometry = useMemo(() => {
+    const radius = Math.min(W, H) * CARD_CORNER_RATIO;
+    const shape = new THREE.Shape();
+    shape.moveTo(-W / 2 + radius, -H / 2);
+    shape.lineTo(W / 2 - radius, -H / 2);
+    shape.quadraticCurveTo(W / 2, -H / 2, W / 2, -H / 2 + radius);
+    shape.lineTo(W / 2, H / 2 - radius);
+    shape.quadraticCurveTo(W / 2, H / 2, W / 2 - radius, H / 2);
+    shape.lineTo(-W / 2 + radius, H / 2);
+    shape.quadraticCurveTo(-W / 2, H / 2, -W / 2, H / 2 - radius);
+    shape.lineTo(-W / 2, -H / 2 + radius);
+    shape.quadraticCurveTo(-W / 2, -H / 2, -W / 2 + radius, -H / 2);
+    const g = new THREE.ExtrudeGeometry(shape, { depth: THICK, bevelEnabled: false, curveSegments: 8 });
+    g.translate(0, 0, -THICK / 2);
+    const positions = g.getAttribute('position');
+    const uv = g.getAttribute('uv');
+    // ExtrudeGeometry 首个原始分组包含两侧端面，前后端面顶点数量相同；按完整卡面 UV 展开并镜像背面。
+    const capVertexCount = g.groups[0]?.count ?? 0;
+    const faceVertexCount = capVertexCount / 2;
+    for (const [start, count, mirrored] of [[0, faceVertexCount, true], [faceVertexCount, faceVertexCount, false]] as const) {
+      for (let i = start; i < start + count; i++) {
+        const x = positions.getX(i);
+        const y = positions.getY(i);
+        uv.setXY(i, mirrored ? (W / 2 - x) / W : (x + W / 2) / W, (y + H / 2) / H);
+      }
+    }
+    g.clearGroups();
+    g.addGroup(0, faceVertexCount, 5); // 背面
+    g.addGroup(faceVertexCount, faceVertexCount, 4); // 正面
+    g.addGroup(capVertexCount, positions.count - capVertexCount, 0); // 圆角侧边
+    uv.needsUpdate = true;
+    return g;
+  }, []);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   // 荧光边缘贴图：按调色板的辉光色重新生成，圆角与卡面一致
@@ -369,21 +401,21 @@ export function CardMesh({ card, instanceId, showGlow = true, cardFx, cardFxPaus
           transform
           position={[0, 0, THICK / 2 + 0.002]}
           distanceFactor={10}
-          zIndexRange={[40, 0]}
+          zIndexRange={[16777271, 16777200]}
           pointerEvents="auto"
         >
           <div
             className="sim-card-fx-frame is-card-fx"
             style={{
-              width: 218,
-              height: 123,
+              width: 280,
+              height: 158,
               overflow: 'visible',
               containerType: 'size',
               ['--fx-card-height' as string]: '93.6px',
               transform: 'translate(-50%, -50%)',
             }}
           >
-            <EffectPreview id={cardFx} card={card} paused={cardFxPaused} />
+            <EffectPreview id={cardFx} card={card} paused={cardFxPaused} cardSize={59} />
           </div>
         </Html>
       )}

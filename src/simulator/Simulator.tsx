@@ -32,55 +32,23 @@ import { DEFAULT_SIM_STATE, type SimulatorState } from './types';
 import { api } from '../api';
 import { useRouter } from 'next/navigation';
 
-/** localStorage 键前缀：模拟器存档 */
-const SIM_LS_PREFIX = 'stagecraft.sim.v1.';
-/** 自动临时存档：不显示在用户的命名存档列表中 */
+/** 浏览器端兜底临时存档；正式存档由服务端写入 data/store.json */
 const SIM_TEMP_KEY = 'stagecraft.sim.temp.v1';
-
-function simLsKey(id: string) { return `${SIM_LS_PREFIX}${id}`; }
+const SIM_AUTOSAVE_ID = 'sim-autosave';
 
 function newSimId() { return `sim-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`; }
 
-/** 扫描本机所有模拟器存档（供首页列表展示） */
-export function listSimSaves(): { id: string; title: string; updatedAt: string; cardCount: number }[] {
-  const out: { id: string; title: string; updatedAt: string; cardCount: number }[] = [];
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (!key || !key.startsWith(SIM_LS_PREFIX)) continue;
-      try {
-        const raw = localStorage.getItem(key);
-        if (!raw) continue;
-        const data = JSON.parse(raw) as { id?: string; title?: string; updatedAt?: string; state?: SimulatorState };
-        if (data.id && data.state) {
-          out.push({
-            id: data.id,
-            title: data.title || '未命名存档',
-            updatedAt: data.updatedAt ?? '',
-            cardCount: data.state.cards?.length ?? 0,
-          });
-        }
-      } catch { /* 忽略损坏的存档 */ }
-    }
-  } catch { /* localStorage 不可用时返回空 */ }
-  return out.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
-}
-
-/** 读取某个模拟器存档的完整状态 */
-export function readSimSave(id: string): SimulatorState | null {
-  try {
-    const raw = localStorage.getItem(simLsKey(id));
-    if (!raw) return null;
-    const data = JSON.parse(raw) as { state?: SimulatorState };
-    return data.state ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** 删除某个模拟器存档 */
-export function deleteSimSave(id: string) {
-  try { localStorage.removeItem(simLsKey(id)); } catch { /* ignore */ }
+function mergeSimulatorState(saved: Partial<SimulatorState>): SimulatorState {
+  return {
+    ...DEFAULT_SIM_STATE,
+    ...saved,
+    env: { ...DEFAULT_SIM_STATE.env, ...saved.env },
+    camera: { ...DEFAULT_SIM_STATE.camera, ...saved.camera },
+    cards: saved.cards ?? [],
+    libraryCards: saved.libraryCards ?? [],
+    texts: saved.texts ?? [],
+    effects: saved.effects ?? [],
+  };
 }
 
 export interface SimulatorProps {
@@ -140,7 +108,8 @@ export function Simulator({
   const [dragCardId, setDragCardId] = useState<string | null>(null);
   const [saveTitle, setSaveTitle] = useState('');
   const [tempHydrated, setTempHydrated] = useState(false);
-  const [autoSaveStatus, setAutoSaveStatus] = useState<'loading' | 'saved' | 'error'>('loading');
+  const [autoSaveStatus, setAutoSaveStatus] = useState<'loading' | 'saving' | 'saved' | 'error'>('loading');
+  const [isSavingProject, setIsSavingProject] = useState(false);
   const hasInitialState = useRef(Boolean(initialState)).current;
   const tempHydratedRef = useRef(false);
   const latestStateRef = useRef(state);
@@ -180,73 +149,85 @@ export function Simulator({
     };
   }, [state.env.stageTexture]);
 
-  /* ---------- 自动临时存档恢复（显式传入 initialState 时由调用方优先控制） ---------- */
+  /* ---------- 优先恢复首页点选的存档，其次服务端自动存档，再回退浏览器临时存档 ---------- */
   useEffect(() => {
-    try {
-      if (!hasInitialState) {
-        const raw = localStorage.getItem(SIM_TEMP_KEY);
-        if (raw) {
-          const payload = JSON.parse(raw) as { state?: Partial<SimulatorState> };
-          if (payload.state) {
-            const saved = payload.state;
-            const restored: SimulatorState = {
-              ...DEFAULT_SIM_STATE,
-              ...saved,
-              env: { ...DEFAULT_SIM_STATE.env, ...saved.env },
-              camera: { ...DEFAULT_SIM_STATE.camera, ...saved.camera },
-              cards: saved.cards ?? [],
-              libraryCards: saved.libraryCards ?? [],
-              texts: saved.texts ?? [],
-              effects: saved.effects ?? [],
-            };
-            loadStateAction(restored);
+    let cancelled = false;
+    const restore = async () => {
+      try {
+        const pending = sessionStorage.getItem('stagecraft.sim.load');
+        if (pending) sessionStorage.removeItem('stagecraft.sim.load');
+        if (pending) {
+          try {
+            const record = await api.getSimulatorSave(pending);
+            if (!cancelled) loadStateAction(mergeSimulatorState(record.state));
+            return;
+          } catch (err) {
+            console.warn('[Simulator] 项目存档读取失败', err);
+          }
+        } else if (!hasInitialState) {
+          try {
+            const record = await api.getSimulatorSave(SIM_AUTOSAVE_ID);
+            if (!cancelled) loadStateAction(mergeSimulatorState(record.state));
+            return;
+          } catch { /* 服务端存档不可用时回退到本地临时备份 */ }
+          try {
+            const raw = localStorage.getItem(SIM_TEMP_KEY);
+            const payload = raw ? JSON.parse(raw) as { state?: Partial<SimulatorState> } : null;
+            if (payload?.state && !cancelled) loadStateAction(mergeSimulatorState(payload.state));
+          } catch (err) {
+            console.warn('[Simulator] 本地临时存档读取失败', err);
           }
         }
-      }
-    } catch (err) {
-      console.warn('[Simulator] 自动临时存档读取失败', err);
-    } finally {
-      tempHydratedRef.current = true;
-      setTempHydrated(true);
-    }
-  }, [hasInitialState, loadStateAction]);
-
-  /* ---------- 首页点击存档后恢复状态 ---------- */
-  useEffect(() => {
-    // 通过 sessionStorage 传递待加载的存档 id（首页点击存档后设置）
-    try {
-      const pending = sessionStorage.getItem('stagecraft.sim.load');
-      if (pending) {
-        sessionStorage.removeItem('stagecraft.sim.load');
-        const saved = readSimSave(pending);
-        if (saved) {
-          loadStateAction(saved);
+      } finally {
+        if (!cancelled) {
+          tempHydratedRef.current = true;
+          setTempHydrated(true);
         }
       }
-    } catch { /* ignore */ }
-  }, [loadStateAction]);
+    };
+    void restore();
+    return () => { cancelled = true; };
+  }, [hasInitialState, loadStateAction]);
 
-  /* ---------- 每次编辑后立即更新自动临时存档 ---------- */
+  /* ---------- 每次编辑后写本机备份，并将完整 JSON 自动保存到项目数据 ---------- */
   useEffect(() => {
     if (!tempHydrated) return;
+    let cancelled = false;
+    const payload = { id: SIM_AUTOSAVE_ID, title: '模拟器自动存档', automatic: true, state };
     try {
       localStorage.setItem(SIM_TEMP_KEY, JSON.stringify({ updatedAt: new Date().toISOString(), state }));
-      setAutoSaveStatus('saved');
     } catch (err) {
-      console.warn('[Simulator] 自动临时存档写入失败', err);
-      setAutoSaveStatus('error');
+      console.warn('[Simulator] 浏览器临时备份写入失败', err);
     }
+    setAutoSaveStatus('saving');
+    const timer = window.setTimeout(() => {
+      api.saveSimulatorSave(payload)
+        .then(() => { if (!cancelled) setAutoSaveStatus('saved'); })
+        .catch((err) => {
+          console.warn('[Simulator] 项目自动存档写入失败', err);
+          if (!cancelled) setAutoSaveStatus('error');
+        });
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [state, tempHydrated]);
 
-  /* ---------- 页面刷新/关闭时兜底写入最新已提交状态 ---------- */
+  /* ---------- 页面刷新/关闭时兜底写入本机和项目自动存档 ---------- */
   useEffect(() => {
     const saveOnExit = () => {
       if (!tempHydratedRef.current) return;
+      const payload = { id: SIM_AUTOSAVE_ID, title: '模拟器自动存档', automatic: true, state: latestStateRef.current };
       try {
-        localStorage.setItem(SIM_TEMP_KEY, JSON.stringify({ updatedAt: new Date().toISOString(), state: latestStateRef.current }));
-      } catch (err) {
-        console.warn('[Simulator] 离开页面时临时存档失败', err);
-      }
+        localStorage.setItem(SIM_TEMP_KEY, JSON.stringify({ updatedAt: new Date().toISOString(), state: payload.state }));
+      } catch { /* ignore local fallback failure */ }
+      void fetch('/api/simulator-saves', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+        keepalive: true,
+      }).catch(() => {});
     };
     window.addEventListener('pagehide', saveOnExit);
     return () => window.removeEventListener('pagehide', saveOnExit);
@@ -304,26 +285,7 @@ export function Simulator({
     }
   }, [dragCardId, dragToStage]);
 
-  /* ---------- 存档为 JSON 文件（下载） ---------- */
-  const exportToJson = useCallback(() => {
-    const payload = {
-      id: newSimId(),
-      title: saveTitle || '模拟器存档',
-      updatedAt: new Date().toISOString(),
-      state,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `stagecraft-sim-${new Date().toISOString().slice(0, 16).replace(/:/g, '-')}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  }, [state, saveTitle]);
-
-  /* ---------- 从 JSON 文件加载 ---------- */
+  /* ---------- 从 JSON 文件加载（兼容用户备份导入） ---------- */
   const handleJsonImport = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
@@ -342,19 +304,23 @@ export function Simulator({
     e.target.value = '';
   }, [loadStateAction]);
 
-  /* ---------- 保存到本地存档（localStorage） ---------- */
-  const saveToLocal = useCallback(() => {
-    const id = newSimId();
-    const payload = {
-      id,
-      title: saveTitle || '模拟器存档',
-      updatedAt: new Date().toISOString(),
-      state,
-    };
+  /* ---------- 手动创建项目内 JSON 存档，首页可查看 ---------- */
+  const saveToProject = useCallback(async () => {
+    setIsSavingProject(true);
     try {
-      localStorage.setItem(simLsKey(id), JSON.stringify(payload));
+      await api.saveSimulatorSave({
+        id: newSimId(),
+        title: saveTitle.trim() || '舞台模拟器存档',
+        automatic: false,
+        state,
+      });
+      setSaveTitle('');
+      setAutoSaveStatus('saved');
     } catch (err) {
-      console.warn('[Simulator] 本地存档失败', err);
+      console.warn('[Simulator] 项目存档写入失败', err);
+      setAutoSaveStatus('error');
+    } finally {
+      setIsSavingProject(false);
     }
   }, [state, saveTitle]);
 
@@ -380,7 +346,7 @@ export function Simulator({
         </button>
         <span className="spacer" />
         <span className={`sim-autosave-status ${autoSaveStatus}`} role="status">
-          {autoSaveStatus === 'loading' ? '自动存档准备中…' : autoSaveStatus === 'saved' ? '✓ 已自动保存' : '自动保存失败'}
+          {autoSaveStatus === 'loading' ? '自动存档准备中…' : autoSaveStatus === 'saving' ? '项目 JSON 保存中…' : autoSaveStatus === 'saved' ? '✓ 已保存到项目' : '项目存档失败（本机有备份）'}
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <input
@@ -398,18 +364,12 @@ export function Simulator({
             📂 读档
           </button>
           <button
-            className="btn small ghost"
-            onClick={exportToJson}
-            title="存档为 JSON 文件"
+            className="btn small primary"
+            onClick={() => void saveToProject()}
+            disabled={isSavingProject}
+            title="将模拟器 JSON 保存到项目数据，并显示在首页存档列表"
           >
-            💾 存档
-          </button>
-          <button
-            className="btn small ghost"
-            onClick={() => { setSaveTitle(''); saveToLocal(); }}
-            title="保存到本地存档列表"
-          >
-            📋 本地存档
+            {isSavingProject ? '保存中…' : '💾 保存到项目'}
           </button>
           <button
             className="btn small ghost"

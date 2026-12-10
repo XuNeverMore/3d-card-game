@@ -10,7 +10,7 @@ import {
 } from '../three/cardTexture';
 
 const W = 768;
-const H = 432;
+const H = 560;
 const CARD_W = 224;
 const CARD_H = 336;
 const X = (W - CARD_W) / 2;

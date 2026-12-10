@@ -1,14 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { api, type ProjectSummary, type SampleSummary } from '../api';
+import { api, type ProjectSummary, type SampleSummary, type SimulatorSaveSummary } from '../api';
 import { openProject } from './persist';
 import { deleteLocalDraft, listLocalDrafts, useStudio } from '../store';
 import type { Project } from '../core/schema';
 import { toast } from './toast';
 import { localDemo } from '../core/demo';
-import {
-  listSimSaves, readSimSave, deleteSimSave,
-} from '../simulator/Simulator';
 
 export function WelcomeScreen() {
   const router = useRouter();
@@ -17,7 +14,7 @@ export function WelcomeScreen() {
   const [drafts, setDrafts] = useState<Project[]>([]);
   const [loading, setLoading] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [saves, setSaves] = useState<{ id: string; title: string; updatedAt: string; cardCount: number }[]>([]);
+  const [saves, setSaves] = useState<SimulatorSaveSummary[]>([]);
   const [showSaves, setShowSaves] = useState(true);
   const [saveDeleting, setSaveDeleting] = useState<string | null>(null);
   const setPanel = useStudio((s) => s.setPanel);
@@ -26,7 +23,7 @@ export function WelcomeScreen() {
     api.samples().then(setSamples).catch(() => setSamples([]));
     api.listProjects().then(setProjects).catch(() => setProjects([]));
     setDrafts(listLocalDrafts());
-    setSaves(listSimSaves());
+    api.listSimulatorSaves().then(setSaves).catch(() => setSaves([]));
   }, []);
 
   /** 点击模拟器存档：写入 sessionStorage 后跳转到模拟器页恢复 */
@@ -40,8 +37,8 @@ export function WelcomeScreen() {
     if (!confirm('删除这个模拟器存档？')) return;
     setSaveDeleting(id);
     try {
-      deleteSimSave(id);
-      setSaves(listSimSaves());
+      await api.deleteSimulatorSave(id);
+      setSaves(await api.listSimulatorSaves());
       toast('存档已删除', 'ok');
     } catch (err) {
       toast(`删除失败：${(err as Error).message}`, 'error');
@@ -150,7 +147,7 @@ export function WelcomeScreen() {
                   onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--line)'; }}
                 >
                   <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text)', marginBottom: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {s.title}
+                    {s.automatic ? '↻ ' : ''}{s.title}
                   </div>
                   <div style={{ fontSize: 10, color: 'var(--text-faint)', marginBottom: 6, display: 'flex', gap: 6 }}>
                     <span>{s.cardCount} 张卡</span>

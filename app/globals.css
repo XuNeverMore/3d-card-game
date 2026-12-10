@@ -1069,14 +1069,14 @@ body.recording { background: #000; }
   transform: translate(-50%, -50%);
 }
 .is-card-fx .fx-dissolve canvas {
-  width: calc(var(--fx-card-height, 85cqmin) * 480 / 540);
-  height: calc(var(--fx-card-height, 85cqmin) * 720 / 540);
+  width: calc(var(--fx-card-height, 85cqmin) * 600 / 540);
+  height: calc(var(--fx-card-height, 85cqmin) * 900 / 540);
 }
 .is-card-fx .fx-burn canvas,
 .is-card-fx .fx-blood canvas,
 .is-card-fx .fx-blue-aura canvas {
   width: calc(var(--fx-card-height, 85cqmin) * 768 / 336);
-  height: calc(var(--fx-card-height, 85cqmin) * 432 / 336);
+  height: calc(var(--fx-card-height, 85cqmin) * 560 / 336);
 }
 .is-card-fx .fx-focus .viewer-model {
   width: calc(var(--fx-card-height, 85cqmin) * 2 / 3);
@@ -1542,6 +1542,11 @@ body.recording { background: #000; }
   pointer-events: auto;
   background: transparent;
 }
+.sim-card-fx-frame canvas {
+  /* 只柔化特效画布最外圈，卡面本身保留完整不透明度，避免火焰/粒子在边缘被硬切 */
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 68%, rgba(0,0,0,.9) 82%, transparent 100%);
+  mask-image: radial-gradient(ellipse at center, #000 68%, rgba(0,0,0,.9) 82%, transparent 100%);
+}
 .sim-card-fx-frame > .fx-focus,
 .sim-card-fx-frame > .fx-dissolve,
 .sim-card-fx-frame > .fx-sand,
@@ -1565,6 +1570,7 @@ body.recording { background: #000; }
   font-size: 11px;
   color: var(--text-faint);
 }
+.sim-autosave-status.saving { color: var(--accent); }
 .sim-autosave-status.saved { color: #93b88f; }
 .sim-autosave-status.error { color: #e48b76; }
 @media (max-width: 620px) {

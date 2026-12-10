@@ -15,9 +15,9 @@ import {
   subscribePortraits, subscribeStyles, subscribeDeckStyles,
 } from '../three/cardTexture';
 
-const W = 480;
-const H = 720;
-// 画布留白：卡面只占 3/4，四周空间留给上浮粒子，避免卡牌撑满画框
+const W = 600;
+const H = 900;
+// 扩大外围透明空间且维持卡面像素尺寸，粒子在更宽的区域内上浮淡出，不贴边硬裁切。
 const CARD_W = 360;
 const CARD_H = 540;
 const CARD_X = (W - CARD_W) / 2;

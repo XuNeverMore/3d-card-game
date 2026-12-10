@@ -40,6 +40,20 @@ export const api = {
   async deleteProject(id: string) {
     return req<{ ok: boolean }>(`/api/projects/${id}`, { method: 'DELETE' });
   },
+  async listSimulatorSaves() {
+    return req<SimulatorSaveSummary[]>('/api/simulator-saves');
+  },
+  async getSimulatorSave(id: string) {
+    return req<SimulatorSaveRecord>(`/api/simulator-saves/${encodeURIComponent(id)}`);
+  },
+  async saveSimulatorSave(save: { id?: string; title?: string; automatic?: boolean; state: unknown }) {
+    return req<{ id: string; title: string; updatedAt: string }>('/api/simulator-saves', {
+      method: 'POST', body: JSON.stringify(save),
+    });
+  },
+  async deleteSimulatorSave(id: string) {
+    return req<{ ok: boolean }>(`/api/simulator-saves/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
   async samples() {
     return req<SampleSummary[]>('/api/samples');
   },
@@ -135,6 +149,19 @@ export interface SampleSummary {
   blurb: string;
   cards: number;
   beats: number;
+}
+
+export interface SimulatorSaveSummary {
+  id: string;
+  title: string;
+  updatedAt: string;
+  cardCount: number;
+  automatic: boolean;
+}
+
+export interface SimulatorSaveRecord extends SimulatorSaveSummary {
+  state: import('./simulator/types').SimulatorState;
+  createdAt: string;
 }
 
 export interface AgentCandidate {
