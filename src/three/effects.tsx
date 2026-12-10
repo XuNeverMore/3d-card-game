@@ -22,6 +22,7 @@ export interface EffectInstance {
 }
 
 interface Props {
+  flat?: boolean;
   instances: EffectInstance[];
   positions?: ReadonlyMap<string, [number, number, number]>;
 }
@@ -59,6 +60,13 @@ function usePoints(count: number, makeMaterial: () => THREE.Material, deps: unkn
   }, [count]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const mat = useMemo(makeMaterial, [count, ...deps]);
+  const baseSize = useMemo(() => mat instanceof THREE.PointsMaterial ? mat.size : 0, [mat]);
+  useFrame(({camera, size}) => {
+    if (mat instanceof THREE.PointsMaterial) {
+      mat.size = camera instanceof THREE.OrthographicCamera
+        ? baseSize * size.height / (camera.top - camera.bottom) * camera.zoom : baseSize;
+    }
+  });
   useEffect(() => () => {
     geom.dispose();
     mat.dispose();
@@ -244,7 +252,7 @@ function fogTexture() {
 
 /* ------------------------------- 火焰 ------------------------------- */
 
-function Fire({ strength, position, intensity }: { strength: number; position: [number, number, number]; intensity: number }) {
+function Fire({ strength, position, intensity, flat }: { strength: number; position: [number, number, number]; intensity: number; flat?:boolean }) {
   const group = useRef<THREE.Group>(null);
   const light = useRef<THREE.PointLight>(null);
   const flames = useMemo(() => {
@@ -281,7 +289,7 @@ function Fire({ strength, position, intensity }: { strength: number; position: [
 
   return (
     <group ref={group} position={position}>
-      <pointLight ref={light} color="#ff8a3d" distance={16} decay={2} intensity={20} position={[0, 1.1, 0]} />
+      {!flat && <pointLight ref={light} color="#ff8a3d" distance={16} decay={2} intensity={20} position={[0, 1.1, 0]} />}
       {flames.map((_, i) => (
         <sprite key={i} ref={(s) => { refs.current[i] = s; }}>
           <spriteMaterial
@@ -489,14 +497,23 @@ function fogTextureSmall() {
 
 /* -------------------------------- 闪电 -------------------------------- */
 
-function Lightning({ strength }: { strength: number }) {
+function Lightning({ strength, flat, color = '#cfe0ff' }: { strength: number; flat?:boolean; color?:string }) {
   const light = useRef<THREE.DirectionalLight>(null);
+  const overlay = useRef<THREE.ShaderMaterial>(null);
+  const uniforms = useMemo(() => ({flash:{value:0}, tint:{value:new THREE.Color(color)}}), [color]);
   useEffectFrame((t) => {
-    if (!light.current) return;
     const age = THREE.MathUtils.euclideanModulo(t - 2, 4.73);
     const flash = Math.max(0, 1 - age * 3.2);
-    light.current.intensity = flash * (Math.sin(age * 95) > 0 ? 1 : 0.45) * 9 * strength;
+    const pulse = flash * (Math.sin(age * 95) > 0 ? 1 : 0.45) * strength;
+    if (light.current) light.current.intensity = pulse * 9;
+    if (overlay.current) overlay.current.uniforms.flash.value = pulse * 0.55;
   });
+  if (flat) return <mesh frustumCulled={false} renderOrder={1000} raycast={() => {}}>
+    <planeGeometry args={[2,2]}/>
+    <shaderMaterial ref={overlay} transparent depthTest={false} depthWrite={false} uniforms={uniforms}
+      vertexShader="void main(){gl_Position=vec4(position.xy,0.,1.);}"
+      fragmentShader="uniform vec3 tint; uniform float flash; void main(){gl_FragColor=vec4(tint, flash);}"/>
+  </mesh>;
   return <directionalLight ref={light} position={[-6, 12, -4]} color="#cfe0ff" intensity={0} />;
 }
 
@@ -552,7 +569,7 @@ function Banners({ strength }: { strength: number }) {
 
 /* ------------------------------ 编排器 ------------------------------ */
 
-export function EffectLayer({ instances, positions }: Props) {
+export function EffectLayer({ instances, positions, flat }: Props) {
   const frameBus = useContext(FrameBusContext);
   const cardPositions = useMemo(() => new Map<string, [number, number, number]>(), []);
   useFrame(() => {
@@ -605,10 +622,10 @@ export function EffectLayer({ instances, positions }: Props) {
       {embers > 0.01 && <Floating count={260} color="#ff7a32" size={0.1} rise={1.2} spread={24} speed={0.8} strength={embers} />}
       {motes > 0.01 && <Floating count={220} color="#e8c98a" size={0.055} rise={0.25} spread={22} speed={0.3} strength={motes} />}
       {leaves > 0.01 && <Leaves strength={leaves} />}
-      {lightning > 0.01 && <Lightning strength={lightning} />}
+      {lightning > 0.01 && <Lightning strength={lightning} flat={flat} color={has('lightning')[0]?.color} />}
       {banners > 0.01 && <Banners strength={banners} />}
       {fires.map((f) => (
-        <Fire key={f.key} strength={f.strength} intensity={f.intensity} position={posFor(f.target)} />
+        <Fire key={f.key} strength={f.strength} intensity={f.intensity} position={posFor(f.target)} flat={flat} />
       ))}
       {smokePlumes.map((f) => (
         <Smoke key={f.key} strength={f.strength} position={posFor(f.target)} />

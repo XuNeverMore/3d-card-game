@@ -1,62 +1,110 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
-import { changeKey, fields, FPS, objects, targetKind, targetValue, type Curve, type Track } from './animation';
+import { PropertyInput } from './PropertyInput';
+import { NumericSlider } from '../components/NumericSlider';
+import { SpeedOptions } from './SpeedOptions';
+import { ClipTracks } from './ClipTracks';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { changeKey, fields, FPS, objects, targetKind, type Curve } from './animation';
 import type { AnimationEditor } from './useAnimationEditor';
+
+type ValueT = string | number | boolean | null;
 
 export function AnimationTimeline({editor:e,onRecord,disabled}:{editor:AnimationEditor;onRecord:()=>void;disabled:boolean}) {
   const {animation,frame,view}=e;
   const list=objects(view);
   const activeId = view.selectedCardId ? 'card:'+view.selectedCardId : e.selection;
-  const selected = list.some(o => o.id === activeId) ? activeId : 'camera';
-  const [open,setOpen]=useState(true);
-  const [chosen,setChosen]=useState<{target:string;property:string;frame:number}|null>(null);
+  const selected = list.some(o => o.id === activeId) ? activeId : 'env';
+  // 属性面板默认收起：只有点击关键帧（或在播放头处打点）后才展开
+  const [inspect,setInspect]=useState(false);
+  const [addTarget,setAddTarget]=useState('camera');
+  const [addProp,setAddProp]=useState('');
+  const [moveTo,setMoveTo]=useState('');
+  const timelineRef=useRef<HTMLElement>(null);
+  const dragRef=useRef<{startY:number;startH:number;root:HTMLElement;maxH:number}|null>(null);
   const objectRow=useRef<HTMLButtonElement>(null);
-  useEffect(()=>{objectRow.current?.scrollIntoView?.({block:'nearest'});},[selected]);
-  const track=animation.tracks.find(t=>t.target===chosen?.target && t.property===chosen.property);
-  const point=track?.keys.find(k=>k.frame===chosen?.frame);
-  const last=Math.max(1,...animation.tracks.map(t=>t.keys.at(-1)?.frame??0));
-  const group=targetKind(selected);
-  const select=(id:string)=>{e.select(id);setOpen(true);setChosen(null);};
-  function move(t:Track,from:number,to:number) {
-    const at=Math.max(0,Math.min(animation.duration,Math.round(to)));
-    e.update(a=>changeKey(a,t,from,{frame:at}));
-    e.seek(at); setChosen({target:t.target,property:t.property,frame:at});
+  useEffect(()=>{ objectRow.current?.scrollIntoView?.({block:'nearest'}); },[selected]);
+
+  // 当前帧上有关键帧的所有轨道 —— 按帧聚合的核心
+  const frameTracks = useMemo(
+    ()=>animation.tracks.filter(t=>t.keys.some(k=>k.frame===frame)),
+    [animation.tracks,frame],
+  );
+  // 所有出现过关键帧的帧号（去重排序）
+  const keyFrames = useMemo(
+    ()=>[...new Set(animation.tracks.flatMap(t=>t.keys.map(k=>k.frame)))].sort((a,b)=>a-b),
+    [animation.tracks],
+  );
+  const countAt=(f:number)=>animation.tracks.reduce((n,t)=>n+(t.keys.some(k=>k.frame===f)?1:0),0);
+  const last=Math.max(1,...animation.tracks.map(t=>t.keys.at(-1)?.frame??0),...[...view.effects,...view.texts].map(item=>item.clip?.endFrame??0));
+  const grouped = useMemo(()=>{
+    const m=new Map<string,typeof frameTracks>();
+    for(const t of frameTracks){ const arr=m.get(t.target)??[]; arr.push(t); m.set(t.target,arr); }
+    return [...m.entries()];
+  },[frameTracks]);
+  const labelOf=(id:string)=>list.find(o=>o.id===id)?.label ?? id;
+
+  /* 拖动时间轴顶部改高度：舞台至少保留 220px 的安全距离 */
+  function beginResize(ev:React.PointerEvent) {
+    const root=timelineRef.current?.closest('.simulator') as HTMLElement|null;
+    const el=timelineRef.current;
+    if(!root||!el) return;
+    const startH=el.getBoundingClientRect().height;
+    const maxH=Math.max(190,root.clientHeight-44-220);
+    dragRef.current={startY:ev.clientY,startH,root,maxH};
+    ev.currentTarget.setPointerCapture?.(ev.pointerId);
+    ev.preventDefault();
   }
-  function lane(target:string, property:string) {
-    const t=animation.tracks.find(row=>row.target===target && row.property===property);
-    return <div className="sim-key-lane" onPointerDown={ev=>{
-      if(ev.target!==ev.currentTarget) return;
-      const rect=ev.currentTarget.getBoundingClientRect();
-      e.seek((ev.clientX-rect.left)*animation.duration/rect.width);setChosen(null);
-    }}>
-      <i style={{left:frame/animation.duration*100+'%'}}/>
-      {t?.keys.map(k=><button key={k.frame} className={point===k?'active':''}
-        style={{left:k.frame/animation.duration*100+'%'}} aria-label={fields[group][property].label+' 第 '+k.frame+' 帧'}
-        title={'第 '+k.frame+' 帧 · 拖动以移动'} onPointerDown={ev=>ev.currentTarget.setPointerCapture(ev.pointerId)}
-        onPointerUp={ev=>{
-          const rect=ev.currentTarget.parentElement!.getBoundingClientRect();
-          const at=Math.round((ev.clientX-rect.left)*animation.duration/rect.width);
-          const origin=rect.left+k.frame/animation.duration*rect.width;
-          if(Math.abs(ev.clientX-origin)>7) move(t,k.frame,at);
-          else {e.seek(k.frame);setChosen({target,property,frame:k.frame});}
-        }} onClick={ev=>{if(ev.detail===0){e.seek(k.frame);setChosen({target,property,frame:k.frame});}}}>◆</button>)}
-    </div>;
+  function moveResize(ev:React.PointerEvent) {
+    const d=dragRef.current; if(!d) return;
+    const h=Math.max(190,Math.min(d.maxH,d.startH+(d.startY-ev.clientY)));
+    d.root.style.setProperty('--sim-timeline-height',Math.round(h)+'px');
   }
-  return <section className="sim-timeline" inert={disabled} aria-label="动画时间轴">
+  function endResize(ev:React.PointerEvent) {
+    dragRef.current=null;
+    try{ (ev.currentTarget as HTMLElement).releasePointerCapture?.(ev.pointerId); }catch{ /* noop */ }
+  }
+
+  const select=(id:string)=>{ e.select(id); setInspect(false); setAddProp(''); setMoveTo(''); };
+  const record=()=>{
+    e.key(selected,Object.keys(fields[targetKind(selected)]).filter(p=>p!=='cardFx'));
+    setInspect(true);
+  };
+  const openFrame=(f:number)=>{ e.seek(f); setInspect(true); setAddProp(''); setMoveTo(''); };
+  function moveFrame() {
+    if(moveTo==='') return;
+    const to=Math.round(Number(moveTo));
+    if(!Number.isFinite(to)||to<0||to>animation.duration||to===frame) return;
+    // 先把目标帧上已有的 key 去掉，避免同一帧出现重复关键帧，再整体移动本帧
+    e.update(a=>({...a,tracks:a.tracks.map(t=>{
+      const kept=t.keys.filter(k=>k.frame!==to);
+      if(!kept.some(k=>k.frame===frame)) return t;
+      return {...t,keys:kept.map(k=>k.frame===frame?{...k,frame:to}:k).sort((x,y)=>x.frame-y.frame)};
+    })}));
+    e.seek(to); setMoveTo('');
+  }
+
+  return <section className="sim-timeline" ref={timelineRef} inert={disabled} aria-label="动画时间轴">
+    <div className="sim-resize-grip" title="上下拖动调整时间轴高度（保留舞台安全距离）"
+      onPointerDown={beginResize} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize}>
+      <span/>
+    </div>
     <div className="sim-transport">
       <strong>时间轴</strong>
       <button title="回到开头" onClick={()=>e.seek(0)}>⏮</button>
       <button title="上一帧" onClick={()=>e.seek(frame-1)}>‹</button>
       <button onClick={()=>e.play(!e.playing)}>{e.playing?'暂停':'播放'}</button>
       <button title="下一帧" onClick={()=>e.seek(frame+1)}>›</button>
+      <label>播放倍速 <select value={view.speed} onChange={ev=>e.setSpeed(Number(ev.target.value))}>
+        <SpeedOptions value={view.speed}/>
+      </select></label>
       <output>{(frame/FPS).toFixed(2)} 秒 · {frame} 帧</output>
-      <label>时长 <input type="number" aria-label="动画时长（秒）" key={animation.duration} min={last/FPS} step={1/FPS}
-        defaultValue={Number((animation.duration/FPS).toFixed(4))}
-        onKeyDown={ev=>{if(ev.key==='Enter')ev.currentTarget.blur();}}
-        onBlur={ev=>{
-          const n=Math.max(last,Math.round(Number(ev.target.value)*FPS)||1);
+      <span className="sim-time-field">时长 <NumericSlider label="动画时长（秒）" min={last/FPS}
+        rangeMax={Math.max(60, last/FPS + 10)} step={1/FPS} commitOnBlur
+        value={Number((animation.duration/FPS).toFixed(4))}
+        onChange={seconds=>{
+          const n=Math.max(last,Math.round(seconds*FPS));
           if(frame>n)e.seek(n);
-          e.update(a=>({...a,duration:n}));ev.currentTarget.value=String(n/FPS);
-        }}/> 秒</label>
+          e.update(a=>({...a,duration:n}));
+        }}/> 秒</span>
       <label><input type="checkbox" checked={e.loop} onChange={ev=>e.setLoop(ev.target.checked)}/>循环</label>
       <label><input type="checkbox" checked={e.auto} onChange={ev=>e.setAuto(ev.target.checked)}/>自动打点</label>
       <select aria-label="画幅" value={animation.aspect} onChange={ev=>{const aspect=ev.target.value==='9:16'?'9:16':'16:9'; e.update(a=>({...a,aspect}));}}>
@@ -65,54 +113,79 @@ export function AnimationTimeline({editor:e,onRecord,disabled}:{editor:Animation
       <button className="btn primary small" onClick={onRecord}>录制动画</button>
     </div>
     <div className="sim-timeline-body">
-      <div className="sim-track-list">{list.map(o=><button key={o.id} ref={selected===o.id?objectRow:undefined}
-        className={selected===o.id?'active':''} onClick={()=>selected===o.id?setOpen(!open):select(o.id)}>
-        {selected===o.id && open?'▾':'▸'} {o.label}</button>)}</div>
+      <div className="sim-track-list">{list.filter(o=>!o.id.startsWith('effect:')).map(o=><button key={o.id} ref={selected===o.id?objectRow:undefined}
+        className={selected===o.id?'active':''} title={animation.tracks.some(t=>t.target===o.id)?'该对象已有关键帧':''}
+        onClick={()=>select(o.id)}>
+        {animation.tracks.some(t=>t.target===o.id)?'◆ ':''}{o.label}</button>)}</div>
       <div className="sim-track-detail">
-        <div className="sim-track-row sim-ruler">
-          <div>{open && (group==='camera'||group==='card') && <button onClick={()=>e.key(selected,Object.keys(fields[group]).filter(p=>p!=='cardFx'))}>
-            ◆ {group==='camera'?'记录当前机位':'记录当前姿态'}</button>}</div>
-          <div className="sim-time-scale"><div aria-hidden="true">{[0,.25,.5,.75,1].map(fraction=>
-            <span key={fraction}>{Number((fraction*animation.duration/FPS).toFixed(2))}s</span>)}</div>
-          <input type="range" aria-label="播放头" min={0} max={animation.duration} step={1} value={frame} onChange={ev=>e.seek(+ev.target.value)}/></div>
+        <ClipTracks kind="effect" editor={e} selected={selected} onSelect={select} />
+        <ClipTracks kind="text" editor={e} selected={selected} onSelect={select} />
+        <div className="sim-ruler">
+          <div><button onClick={record} title="在当前帧为选中对象的全部属性打点">
+            ◆ 记录{labelOf(selected)}姿态</button></div>
+          <div className="sim-time-scale">
+            <div aria-hidden="true">{[0,.25,.5,.75,1].map(fraction=>
+              <span key={fraction}>{Number((fraction*animation.duration/FPS).toFixed(2))}s</span>)}</div>
+            <div className="sim-key-marks">
+              {keyFrames.map(f=><button key={f} className={f===frame?'active':''}
+                style={{left:(animation.duration?f/animation.duration*100:0)+'%'}}
+                title={`第 ${f} 帧 · ${countAt(f)} 个属性 · 点击查看/编辑`}
+                onClick={()=>openFrame(f)}>◆{countAt(f)>1?<sup>{countAt(f)}</sup>:null}</button>)}
+            </div>
+            <input type="range" aria-label="播放头" min={0} max={animation.duration} step={1} value={frame} onChange={ev=>e.seek(+ev.target.value)}/>
+          </div>
         </div>
-        {open && list.some(o=>o.id===selected) && Object.entries(fields[group]).map(([p,f])=>{
-          const value=targetValue(view,selected,p);
-          const set=(v:typeof value)=>e.edit(selected,{[p]:v??undefined});
-          const opts=p==='target'?{'':'舞台中心',...Object.fromEntries(view.cards.map(c=>[c.id,c.card.name]))}:f.options;
-          const rotation=group==='card' && ['rx','ry','rz'].includes(p);
-          const keyed=animation.tracks.some(t=>t.target===selected && t.property===p && t.keys.some(k=>k.frame===frame));
-          return <div key={p} className="sim-track-row">
-            <div className="sim-prop">
-              <label title={f.label}>{f.label}</label>
-              {f.kind==='choice'?<select aria-label={f.label} value={String(value??'')} onChange={ev=>set(ev.target.value||null)}>
-                {Object.entries(opts??{}).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select>:
-              f.kind==='boolean'?<input aria-label={f.label} type="checkbox" checked={Boolean(value)} onChange={ev=>set(ev.target.checked)}/>:
-              <input aria-label={f.label} type={f.kind==='number'?'number':f.kind==='color'?'color':'text'} min={f.min} max={f.max} step="any"
-                value={typeof value==='number'?Number((rotation?value*180/Math.PI:value).toFixed(5)):String(value??(f.kind==='color'?'#ffffff':''))}
-                onChange={ev=>{
-                  if(f.kind!=='number'){set(ev.target.value);return;}
-                  const n=ev.target.valueAsNumber;
-                  if(Number.isFinite(n))set(rotation?n*Math.PI/180:Math.max(f.min??-Infinity,Math.min(f.max??Infinity,n)));
-                }}/>}
-              <button className={keyed?'active':''} title={'记录'+f.label} onClick={()=>{
-                e.key(selected,[p]);setChosen({target:selected,property:p,frame});
-              }}>{keyed?'◆':'◇'}</button>
-            </div>{lane(selected,p)}
-          </div>;
-        })}
+        {!inspect ? <div className="sim-frame-hint">点击上方 ◆ 关键帧查看并编辑该帧属性；对象的属性在打点之后才会显示。</div> :
+          <div className="sim-frame-inspector">
+            <div className="sim-frame-inspector-head">
+              <strong>第 {frame} 帧 · {(frame/FPS).toFixed(2)}s</strong>
+              <span>{frameTracks.length} 个属性</span>
+              <button onClick={()=>setInspect(false)}>收起</button>
+            </div>
+            {!frameTracks.length ? <div className="sim-empty">
+              这一帧还没有关键帧。选中左侧对象后点「◆ 记录姿态」，或在下方添加属性。
+            </div> : grouped.map(([target,tracks])=>(
+              <div className="sim-inspect-group" key={target}>
+                <div className="sim-inspect-group-title">{labelOf(target)}</div>
+                {tracks.map(t=>{
+                  const k=t.keys.find(key=>key.frame===frame)!;
+                  const f=fields[targetKind(target)][t.property];
+                  const commit=(v:ValueT)=>e.key(target,[t.property],{[t.property]:v});
+                  return <div className="sim-inspect-row" key={t.property}>
+                    <label title={f.label}>{f.label}</label>
+                    <PropertyInput target={target} property={t.property} value={k.value} cards={view.cards} commit={commit} />
+                    <select aria-label="过渡方式" value={k.curve} onChange={ev=>e.update(a=>changeKey(a,t,frame,{curve:ev.target.value as Curve}))}>
+                      <option value="linear">线性</option><option value="smooth">平滑</option><option value="hold">保持</option>
+                    </select>
+                    <button title="删除关键帧" onClick={()=>e.update(a=>changeKey(a,t,frame,null))}>×</button>
+                  </div>;
+                })}
+              </div>
+            ))}
+            <div className="sim-inspect-add">
+              <span>为本帧添加属性</span>
+              <select aria-label="对象" value={addTarget} onChange={ev=>{setAddTarget(ev.target.value);setAddProp('');}}>
+                {list.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}
+              </select>
+              <select aria-label="属性" value={addProp} onChange={ev=>setAddProp(ev.target.value)}>
+                <option value="">选择属性</option>
+                {Object.entries(fields[targetKind(addTarget)])
+                  .filter(([p])=>p!=='cardFx'&&!frameTracks.some(t=>t.target===addTarget&&t.property===p))
+                  .map(([p,f])=><option key={p} value={p}>{f.label}</option>)}
+              </select>
+              <button disabled={!addProp} onClick={()=>{ if(addProp){ e.key(addTarget,[addProp]); setAddProp(''); } }}>添加</button>
+            </div>
+          </div>}
       </div>
     </div>
     <div className="sim-key-tools">
-      {track && point && chosen ? <Fragment>
-        <span>{fields[targetKind(track.target)][track.property].label}</span>
-        <label>关键帧位置 <input aria-label="关键帧位置" type="number" min={0} max={animation.duration} value={point.frame}
-          onChange={ev=>{if(ev.target.value!=='')move(track,point.frame,+ev.target.value);}}/></label>
-        <select aria-label="过渡方式" value={point.curve} onChange={ev=>e.update(a=>changeKey(a,track,point.frame,{curve:ev.target.value as Curve}))}>
-          <option value="linear">线性</option><option value="smooth">平滑</option><option value="hold">保持</option>
-        </select>
-        <button onClick={()=>{e.update(a=>changeKey(a,track,point.frame,null));setChosen(null);}}>删除关键帧</button>
-      </Fragment>:<span>{Object.values(e.draft).some(d=>Object.keys(d).length)?'当前有试调值，点击 ◇ 写入当前帧':'点击 ◇ 记录属性，拖动 ◆ 调整时间'}</span>}
+      {frameTracks.length ? <>
+        <span>本帧 {frameTracks.length} 个属性关键帧 · 点击 ◆ 查看，改动写回该帧</span>
+        <span className="sim-time-field">整体移到 <NumericSlider label="关键帧位置" min={0} max={animation.duration}
+          step={1} value={moveTo === '' ? null : Number(moveTo)} placeholder={frame}
+          onChange={n=>setMoveTo(String(Math.round(n)))} onEnter={moveFrame}/> 帧</span>
+        <button onClick={moveFrame} disabled={moveTo===''}>移动</button>
+      </> : <span>点「◆ 记录姿态」在当前帧打点；属性面板只展示已打点的帧</span>}
     </div>
   </section>;
 }

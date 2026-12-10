@@ -35,4 +35,33 @@ describe('卡面样式页（只做正面）', () => {
     fireEvent.click(screen.getByText('+ 新建样式'));
     await waitFor(() => expect(screen.getByText('保存')).toBeTruthy());
   });
+
+  it('编辑态：卡面预览独立成块，保存/取消常驻底部操作栏', async () => {
+    render(createElement(StylesPage));
+    await waitFor(() => expect(screen.getAllByText('玄黑漆').length).toBeGreaterThan(0));
+    // 未编辑时没有底部操作栏
+    expect(document.querySelector('.styles-footer')).toBeNull();
+    fireEvent.click(screen.getByText('+ 新建样式'));
+    await waitFor(() => expect(screen.getByText('保存')).toBeTruthy());
+    const footer = document.querySelector('.styles-footer');
+    expect(footer).toBeTruthy();
+    expect(footer?.querySelector('button.primary')?.textContent).toContain('保存');
+    expect([...footer!.querySelectorAll('button')].some((b) => b.textContent === '取消')).toBe(true);
+    // 卡面预览单独成块，供 CSS 固定；操作栏不在可滚动内容里
+    expect(document.querySelector('.styles-preview')).toBeTruthy();
+    expect(document.querySelector('.styles-body .styles-footer')).toBeNull();
+    expect(document.querySelector('.styles-body')?.classList.contains('editing')).toBe(true);
+  });
+
+  it('印文复用文字编辑器的文本属性，但没有动画', async () => {
+    render(createElement(StylesPage));
+    await waitFor(() => expect(screen.getAllByText('玄黑漆').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByText('+ 新建样式'));
+    await waitFor(() => expect(screen.getByText('印文样式（复用文字编辑器 · 无动画）')).toBeTruthy());
+    expect(screen.getByLabelText('字号')).toBeTruthy();
+    expect(screen.getByLabelText('字间距')).toBeTruthy();
+    expect(screen.getByLabelText('字重')).toBeTruthy();
+    expect(screen.queryByText('动画')).toBeNull();
+    expect(screen.getByText(/内边距只改印章留白/)).toBeTruthy();
+  });
 });

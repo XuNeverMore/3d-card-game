@@ -18,6 +18,7 @@ export const BLOOD_FLOW_ID = 'blood-flow' as const;
 export const ARROW_PIERCE_ID = 'arrow-pierce' as const;
 export const BLUE_AURA_ID = 'blue-aura' as const;
 export const RAGE_BURST_ID = 'rage-burst' as const;
+export const ARC_LIGHT_ID = 'arc-light' as const;
 const FLAME_PRESETS = [
   { id: BLUE_AURA_ID, label: '蓝焰斗气', hint: '蓝白焰芯贴着牌边燃起，两侧火舌向上翻卷，细小火星从焰尖飘散' },
   { id: RAGE_BURST_ID, label: '怒气爆发', hint: '火红色烈焰沿牌边向上翻卷，细小火星从焰尖飘散' },
@@ -34,15 +35,33 @@ const EXIT_PRESETS = [
   { id: 'ebbing-tide', label: '潮退', hint: '水线从牌顶退到底边，残留的倒影碎成一道涟漪' },
   { id: 'falling-star', label: '星陨', hint: '画像暗成星图，群星依次隐去，最后一颗拖着光痕斜坠' },
   { id: 'snapped-strings', label: '断弦', hint: '细弦逐根崩开，画像随之错位，两半残影分离消失' },
+  { id: 'shatter', label: '碎裂', hint: '裂点炸开细芒，放射与同心裂纹爬满牌面，随后碎成玻璃片外崩、翻转坠落' },
+  { id: 'blade-cut', label: '斩断', hint: '刃口亮起白金色切痕，牌面沿斜线裂成两半，上半挑飞、下半坠下' },
 ] as const;
 export type ExitFxId = typeof EXIT_PRESETS[number]['id'];
-export type CardFxId = typeof FOCUS_DETAIL_ID | typeof PARTICLE_DISSOLVE_ID | typeof SAND_SWEEP_ID | typeof BURN_AWAY_ID | typeof DEVOUR_ID | typeof ICE_SHATTER_ID | typeof BLOOD_SPLASH_ID | typeof BLOOD_FLOW_ID | typeof ARROW_PIERCE_ID | FlameFxId | ExitFxId;
+export type CardFxId = typeof FOCUS_DETAIL_ID | typeof PARTICLE_DISSOLVE_ID | typeof SAND_SWEEP_ID | typeof BURN_AWAY_ID | typeof DEVOUR_ID | typeof ICE_SHATTER_ID | typeof BLOOD_SPLASH_ID | typeof BLOOD_FLOW_ID | typeof ARROW_PIERCE_ID | typeof ARC_LIGHT_ID | FlameFxId | ExitFxId;
 export function isExitFx(id: CardFxId): id is ExitFxId {
   return EXIT_PRESETS.some((preset) => preset.id === id);
 }
 export function isFlameFx(id: CardFxId): id is FlameFxId {
   return FLAME_PRESETS.some((preset) => preset.id === id);
 }
+/** 支持「特效速度」倍率的卡牌特效（渲染侧会读取 cardFxSpeed）。 */
+export const SPEED_CARD_FX = [ARC_LIGHT_ID] as const;
+export function supportsCardFxSpeed(id: CardFxId | undefined): boolean {
+  return !!id && (SPEED_CARD_FX as readonly CardFxId[]).includes(id);
+}
+export const CARD_FX_SPEED_RANGE = { min: 0.25, max: 3, step: 0.05 } as const;
+
+/** 支持「沙粒颜色」自定义的卡牌特效（渲染侧会读取 cardFxColor）。 */
+export const COLOR_CARD_FX = [SAND_SWEEP_ID] as const;
+export function supportsCardFxColor(id: CardFxId | undefined): boolean {
+  return !!id && (COLOR_CARD_FX as readonly CardFxId[]).includes(id);
+}
+/** 沙粒默认色：偏亮的沙黄，未设置 cardFxColor 时用它 */
+export const CARD_FX_DEFAULT_COLOR: Record<string, string> = {
+  [SAND_SWEEP_ID]: '#d9b96b',
+};
 export type FxId = EffectId | CardFxId;
 export type FxGroup = 'card' | 'weather' | 'battle' | 'ambient';
 
@@ -98,7 +117,7 @@ const CARD_PRESETS: { id: CardFxId; label: string; group: 'card'; hint: string }
     id: SAND_SWEEP_ID,
     label: '沙化',
     group: 'card',
-    hint: '沙色细粒沿轮廓向四周飘散',
+    hint: '卡面自左向右被风蚀成沙，沙粒带原色向右飞出画面',
   },
   {
     id: BURN_AWAY_ID,
@@ -136,6 +155,12 @@ const CARD_PRESETS: { id: CardFxId; label: string; group: 'card'; hint: string }
     group: 'card',
     hint: '银灰与浅金色粒子从牌边快速迸出',
   },
+  {
+    id: ARC_LIGHT_ID,
+    label: '刀光',
+    group: 'card',
+    hint: '一道金色刀光自左上斜掠至右下，锋端收细，命中处迸出星火',
+  },
   ...FLAME_PRESETS.map((preset) => ({ ...preset, group: 'card' as const })),
   ...EXIT_PRESETS.map((preset) => ({ ...preset, group: 'card' as const })),
 ];
@@ -147,6 +172,8 @@ const narrative: Record<FxId, [symbolism: string, scene: string]> = {
   'ebbing-tide': ['大势已去，昔日声势退成余波。', '王朝落幕、军队撤离，或一个阵营退出历史舞台。'],
   'falling-star': ['将星陨落，个人传奇谢幕。', '主将战死、英雄绝唱，或群像中送别一员。'],
   'snapped-strings': ['维系两人的关系逐步断绝。', '同盟破裂、君臣决裂，或知己永别。'],
+  shatter: ['支撑整体的结构在一瞬间崩解。', '城破、阵线崩溃，或一段基业被彻底打碎。'],
+  'blade-cut': ['一刀两断，胜负已分。', '名将阵斩敌将、旗号被劈落，或盟约当场割裂。'],
   'focus-detail': ['聚光于此人，提示身份或线索。', '主角初登场，或讲解关键人物前停顿一拍。'],
   'particle-dissolve': ['形迹渐散，记忆松动。', '梦境将醒、幻影显形，或从回忆切回现实。'],
   'sand-sweep': ['岁月侵蚀，繁华归于尘土。', '古城遗址、失落文明，或跨越数代的时间转场。'],
@@ -156,6 +183,7 @@ const narrative: Record<FxId, [symbolism: string, scene: string]> = {
   'blood-splash': ['骤然受创的一瞬。', '突袭命中、近身交锋，或牺牲发生的重音。'],
   'blood-flow': ['伤势延续，力量逐渐流失。', '负伤坚持、围困消耗，或撤退途中交代伤情。'],
   'arrow-pierce': ['来自远处的打击，命运突然转向。', '伏击揭晓、城头中箭，或战报传来噩耗。'],
+  'arc-light': ['雷霆一击、横扫千军，胜负在一道光中判定。', '名将横扫劲敌、一击破阵，或强者出场的压制镜头。'],
   'blue-aura': ['克制而集中的意志。', '临阵蓄力、统帅定计，或守军稳住阵脚。'],
   'rage-burst': ['压抑许久的怒意爆发。', '复仇反击、背水一战，或人物情绪失控。'],
   'black-blue-flame': ['隐忍、阴影与潜伏的危险。', '夜袭前夕、刺客现身，或暗线人物揭晓。'],

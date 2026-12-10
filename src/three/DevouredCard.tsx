@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CARD_WORLD_W } from '../core/cardMetrics';
+import { numParam, type FxParamValues } from '../fx/params';
 import { CardEffectTime, FrameBusContext } from './bus';
 import { createDevourGeometry } from './devourGeometry';
 
@@ -49,18 +50,20 @@ const fragmentShader = `
   }
 `;
 
-export function DevouredCard({ paused, opacity }: { paused: boolean; opacity: number }) {
+export function DevouredCard({ paused, opacity, params }: { paused: boolean; opacity: number; params?: FxParamValues }) {
   const bus = useContext(FrameBusContext);
   const time = useContext(CardEffectTime);
   const elapsed = useRef(0);
+  const speed = numParam(params, 'speed', 1);
   const field = useMemo(createDevourGeometry, []);
   const material = useRef<THREE.ShaderMaterial>(null);
   const uniforms = useMemo(() => ({
     uTime: { value: 0 }, uOpacity: { value: 1 }, uMaxLife: { value: field.maxLife },
   }), [field]);
   useFrame((_, dt) => {
-    if (time !== undefined) elapsed.current = time % field.cycle;
-    else if (!paused) elapsed.current = (elapsed.current + (bus.delta ?? dt)) % field.cycle;
+    // 速度倍率只缩放特效自身的时间，不影响时间轴。
+    if (time !== undefined) elapsed.current = (time * speed) % field.cycle;
+    else if (!paused) elapsed.current = (elapsed.current + (bus.delta ?? dt) * speed) % field.cycle;
     field.update(elapsed.current);
     if (material.current) material.current.uniforms.uTime.value = elapsed.current;
   }, -1);

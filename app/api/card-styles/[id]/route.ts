@@ -3,6 +3,7 @@ import { store } from '../../../../lib/store.mjs';
 import {
   DEFAULT_NAME_SEAL_INSET, MAX_NAME_SEAL_INSET,
   DEFAULT_NAME_SEAL_PAD_X, DEFAULT_NAME_SEAL_PAD_Y, MIN_NAME_SEAL_PAD, MAX_NAME_SEAL_PAD,
+  normalizeNameSealText,
   isBackPresetId,
   isHexColor,
 } from '../../../../src/core/schema';
@@ -68,6 +69,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       insetY: clampInset(patch.nameSeal.insetY, current.nameSeal?.insetY ?? DEFAULT_NAME_SEAL_INSET),
       padX: clampPad(patch.nameSeal.padX, current.nameSeal?.padX ?? DEFAULT_NAME_SEAL_PAD_X),
       padY: clampPad(patch.nameSeal.padY, current.nameSeal?.padY ?? DEFAULT_NAME_SEAL_PAD_Y),
+      text: normalizeNameSealText(patch.nameSeal.text ?? current.nameSeal?.text),
     };
   } else if ('nameSeal' in patch && patch.nameSeal === null) {
     next.nameSeal = undefined;

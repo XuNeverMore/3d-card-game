@@ -9,9 +9,11 @@
 import type { BackStyle, Card, PaletteId, CardStyle, InkArtConfig } from '../core/schema';
 import {
   DEFAULT_NAME_SEAL_INSET, DEFAULT_NAME_SEAL_PAD_X, DEFAULT_NAME_SEAL_PAD_Y,
-  matchBackStyle, resolveBackSource,
+  matchBackStyle, pickDefaultCardStyleId, resolveBackSource,
 } from '../core/schema';
 import { CARD_RATIO, TEX_W, TEX_H, drawCard, drawBack, nameSealLayout } from '../cards/cardArt';
+import { DEFAULT_NAME_SEAL_TEXT } from '../core/schema';
+import { ensureFont } from '../lib/fonts/ensure-font';
 import { api } from '../api';
 
 export { CARD_RATIO, TEX_W, TEX_H };
@@ -21,6 +23,23 @@ const cache = new Map<string, HTMLCanvasElement>();
 /** 样式缓存：id -> style；未命中时从服务端拉取 */
 const styleCache = new Map<string, CardStyle | null>();
 const styleSubs = new Set<() => void>();
+
+/**
+ * 印文字体按需注册到 document.fonts；首次加载完成后清画布缓存并通知订阅者重画，
+ * 避免卡面在字体到位前一直用系统兜底字形。
+ */
+const sealFontKeys = new Set<string>();
+function ensureSealFont(style: CardStyle | null | undefined) {
+  const t = style?.nameSeal?.text ?? DEFAULT_NAME_SEAL_TEXT;
+  const key = `${t.fontId}|${t.weight}|${t.fontVariant}`;
+  if (sealFontKeys.has(key)) return;
+  sealFontKeys.add(key);
+  void ensureFont(t.fontId, t.fontFamily, t.weight, t.fontVariant).then((loaded) => {
+    if (!loaded) return;
+    cache.clear();
+    styleSubs.forEach((fn) => fn());
+  });
+}
 
 function cacheKey(card: Card, palette: PaletteId, styleId: string | undefined, style: CardStyle | null, width: number, ink?: InkArtConfig | null) {
   return JSON.stringify([
@@ -37,6 +56,7 @@ function cacheKey(card: Card, palette: PaletteId, styleId: string | undefined, s
     style?.decoration?.offsetX ?? 0, style?.decoration?.offsetY ?? 0,
     style?.nameSeal?.insetX ?? DEFAULT_NAME_SEAL_INSET, style?.nameSeal?.insetY ?? DEFAULT_NAME_SEAL_INSET,
     style?.nameSeal?.padX ?? DEFAULT_NAME_SEAL_PAD_X, style?.nameSeal?.padY ?? DEFAULT_NAME_SEAL_PAD_Y,
+    JSON.stringify(style?.nameSeal?.text ?? DEFAULT_NAME_SEAL_TEXT),
   ]);
 }
 
@@ -61,6 +81,7 @@ export async function loadStyle(styleId: string) {
   try {
     const style = await api.getStyle(styleId);
     styleCache.set(styleId, style);
+    ensureSealFont(style);
     // 卡背已拆走：这里只预加载正面框与装饰物
     for (const url of [style.frontFrame, style.decoration?.asset]) {
       if (url) loadImageAsset(url);
@@ -94,13 +115,19 @@ const deckStyleIndex = new Map<string, string>();
 const deckCardIndex = new Map<string, Card>();
 const deckStyleSubs = new Set<() => void>();
 let deckLoadInFlight: Promise<void> | null = null;
+/** 默认卡面样式（「通用」）：卡上没有 styleId 时兜到这里，保证卡面永远由样式渲染 */
+let defaultStyleId: string | undefined;
 
-/** 拉取牌库并建立索引；并发调用共用一次请求，完成后通知订阅者重画 */
-export function loadDeckStyles(): Promise<void> {
-  if (deckLoadInFlight) return deckLoadInFlight;
+/** 拉取牌库并建立索引；并发调用共用一次请求，完成后通知订阅者重画。改名后传 force=true 强制重取 */
+export function loadDeckStyles(force = false): Promise<void> {
+  if (!force && deckLoadInFlight) return deckLoadInFlight;
   deckLoadInFlight = (async () => {
     try {
-      const decks = await api.listDecks();
+      const [decks, styles] = await Promise.all([
+        api.listDecks(),
+        // 样式表只用来定默认样式；拿不到不算错，牌库索引照常建
+        api.listStyles().catch(() => null),
+      ]);
       deckStyleIndex.clear();
       deckCardIndex.clear();
       for (const deck of decks) {
@@ -110,6 +137,8 @@ export function loadDeckStyles(): Promise<void> {
           if (card.styleId) deckStyleIndex.set(card.id, card.styleId);
         }
       }
+      const picked = pickDefaultCardStyleId(styles);
+      if (picked) defaultStyleId = picked;
     } catch {
       // 牌库不可用时保留已有索引，不阻塞项目渲染
     }
@@ -120,9 +149,14 @@ export function loadDeckStyles(): Promise<void> {
   return deckLoadInFlight;
 }
 
-/** 卡片实际使用的样式 id：牌库为准，牌库缺项时才回退到项目自带 */
+/** 默认样式的 id（「通用」）；样式表还没到之前为 undefined */
+export function getDefaultStyleId(): string | undefined {
+  return defaultStyleId;
+}
+
+/** 卡片实际使用的样式 id：牌库为准 → 卡片自带 → 默认样式（「通用」） */
 export function resolveStyleId(card: { id: string; styleId?: string }): string | undefined {
-  return deckStyleIndex.get(card.id) || card.styleId;
+  return deckStyleIndex.get(card.id) || card.styleId || defaultStyleId;
 }
 
 /**
@@ -163,6 +197,7 @@ export function getCardCanvas(
   const source = resolveCardArt(card);
   const styleId = resolveStyleId(source);
   const style = getStyleSync(styleId);
+  ensureSealFont(style);
   // 动态水墨：逐帧画到指定画布，不进缓存（否则每帧一张新 canvas）
   if (opts.target) {
     const target = opts.target;
@@ -184,6 +219,7 @@ export function getCardCanvas(
           nameSealInsetY: style.nameSeal?.insetY,
           nameSealPadX: style.nameSeal?.padX,
           nameSealPadY: style.nameSeal?.padY,
+          nameSealText: style.nameSeal?.text,
         } : undefined,
       });
     }
@@ -216,6 +252,7 @@ export function getCardCanvas(
       nameSealInsetY: style.nameSeal?.insetY,
       nameSealPadX: style.nameSeal?.padX,
       nameSealPadY: style.nameSeal?.padY,
+      nameSealText: style.nameSeal?.text,
     } : undefined,
   });
   // 素材都加载完才缓存，避免半成品被复用

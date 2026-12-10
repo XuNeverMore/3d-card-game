@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import './imported/imported.css';
 
 export const metadata: Metadata = {
   title: '史卡 STAGECRAFT · 历史卡牌短片工作台',

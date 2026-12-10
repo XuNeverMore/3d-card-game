@@ -16,10 +16,11 @@
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, ContactShadows } from '@react-three/drei';
+import { useFrame, useLoader, useThree } from '@react-three/fiber';
+import { OrbitControls, ContactShadows, OrthographicCamera } from '@react-three/drei';
 import * as THREE from 'three';
 import { EffectComposer, Bloom, Vignette, Noise } from '@react-three/postprocessing';
+import { BlendFunction, Effect } from 'postprocessing';
 import { CardMesh } from '../three/CardMesh';
 import { buildTerrain, type BuiltTerrain } from '../three/terrain';
 import { EffectLayer } from '../three/effects';
@@ -28,7 +29,10 @@ import {
   PALETTE_LIGHT, TIME_LIGHT, SCENE_AMBIENT, WEATHER_FOG,
 } from '../three/lighting';
 import { FPS } from './animation';
-import type { SimulatorState } from './types';
+import { CAMERA_FILL_DEFAULTS, type SimImageLayer, type SimulatorState } from './types';
+import { effectVisibleAt } from './effectClips';
+import { PalaceCourt } from './PalaceCourt';
+import { PALACE_STAGE } from './palacePresets';
 
 type SceneSimulatorProps = {
   state: SimulatorState;
@@ -52,7 +56,7 @@ const noop = () => {};
 export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, backgroundTexture, onCardClick = noop, onCardDoubleClick = noop, onCameraChange }: SceneSimulatorProps) {
   const frameBus = useRef<FrameBus>({ state: null, time: 0 }).current;
   const scene = useThree((s) => s.scene);
-  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
 
   const keyLight = useRef<THREE.DirectionalLight>(null);
@@ -65,8 +69,12 @@ export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, 
   const camTarget = useRef({ ...state.camera });
 
   const timelineDriven = frame !== undefined;
-  const orbit = state.camera.orbit && !(timelineDriven && (state.playing || onRendered));
+  const flat = state.env.renderMode === '2d';
+  const orbit = !flat && state.camera.orbit && !(timelineDriven && (state.playing || onRendered));
   const showBackground = !excluded?.includes('env');
+  const activeEffects = state.effects.filter(effect =>
+    effectVisibleAt(effect, frame) && !excluded?.includes('effect:' + effect.id));
+  const showTerrain = showBackground && !state.env.stageTexture && !backgroundTexture;
   const positions = useMemo(() => new Map(state.cards.map(c => [c.id, [c.x,c.y,c.z] as [number,number,number]])), [state.cards]);
   // 舞台背景贴图
   useEffect(() => {
@@ -75,7 +83,7 @@ export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, 
 
   // 轨道模式下，初次恢复存档/切换到轨道模式时将持久化相机位姿应用到真实相机
   useLayoutEffect(() => {
-    if (!orbit) return;
+    if (!orbit || !(camera instanceof THREE.PerspectiveCamera)) return;
     camera.position.set(state.camera.px, state.camera.py, state.camera.pz);
     _look.set(state.camera.tx, state.camera.ty, state.camera.tz);
     camera.lookAt(_look);
@@ -85,7 +93,7 @@ export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, 
     state.camera.tx, state.camera.ty, state.camera.tz, state.camera.fov]);
 
   // 每帧把模拟器状态写入 frameBus，供 CardMesh / EffectLayer 读取
-  useFrame((_, dt) => {
+  useFrame(({size}, dt) => {
     const playing = state.playing;
     // Keyframed lights and camera must settle on the requested frame even after a seek.
     const blend = (rate: number) => timelineDriven ? 1 : Math.min(1, dt * rate);
@@ -113,7 +121,7 @@ export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, 
       hemi.current.groundColor.lerp(new THREE.Color(p.ground), blend(1.5));
     }
     // 雾
-    const fogColor = new THREE.Color((TERRAIN_FOG_COLORS as Record<string, string>)[state.env.terrain] ?? '#c8c4b4');
+    const fogColor = new THREE.Color(showTerrain ? TERRAIN_FOG_COLORS[state.env.terrain] : p.fog);
     fogColor.lerp(new THREE.Color(p.fog), 0.5);
     const weatherFog = tl.fogDensity + (WEATHER_FOG[state.env.weather] ?? 0);
     fogRef.current.color.lerp(fogColor, blend(1.5));
@@ -124,7 +132,7 @@ export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, 
       const clearColor = fogRef.current.color.clone().multiplyScalar(0.82);
       gl.setClearColor(showBackground ? clearColor : 0x000000);
     }
-    scene.fog = fogRef.current;
+    scene.fog = flat ? null : fogRef.current;
 
     // 相机：线性插值追赶目标
     const want = state.camera;
@@ -137,7 +145,17 @@ export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, 
     camTarget.current.tz += (want.tz - camTarget.current.tz) * k;
     camTarget.current.fov += (want.fov - camTarget.current.fov) * k;
 
-    if (!orbit) {
+    if (flat && camera instanceof THREE.OrthographicCamera) {
+      const {px,py,pz,tx,ty,tz,fov} = camTarget.current;
+      const distance = Math.max(0.1, Math.hypot(px-tx, py-ty, pz-tz));
+      const halfHeight = distance * Math.tan(THREE.MathUtils.degToRad(fov)/2);
+      camera.position.set(tx, ty, tz + 1000);
+      camera.top = halfHeight;
+      camera.bottom = -halfHeight;
+      camera.right = halfHeight * size.width / Math.max(1,size.height);
+      camera.left = -camera.right;
+      camera.updateProjectionMatrix();
+    } else if (!orbit) {
       // 非轨道模式：由 state.camera 驱动相机位置（运镜）
       camera.position.set(camTarget.current.px, camTarget.current.py, camTarget.current.pz);
       _look.set(camTarget.current.tx, camTarget.current.ty, camTarget.current.tz);
@@ -145,7 +163,7 @@ export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, 
     }
     // 轨道模式下由 OrbitControls 掌控相机（鼠标拖拽旋转、滚轮缩放、右键平移），此处不覆盖 position/lookAt
 
-    if (Math.abs(camera.fov - camTarget.current.fov) > 0.01) {
+    if (camera instanceof THREE.PerspectiveCamera && Math.abs(camera.fov - camTarget.current.fov) > 0.01) {
       camera.fov = camTarget.current.fov;
       camera.updateProjectionMatrix();
     }
@@ -182,10 +200,10 @@ export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, 
       focus: { cardId: state.selectedCardId ?? null, progress: state.selectedCardId ? 1 : 0, panel: 0 },
       caption: null,
       title: null,
-      effects: state.effects.filter((e) => e.visible).map((e) => ({
+      effects: activeEffects.map((e) => ({
         key: e.id,
         effect: e.effect,
-        start: 0, end: 9999,
+          start: (e.clip?.startFrame ?? 0) / FPS, end: e.clip ? e.clip.endFrame / FPS : 9999,
         intensity: e.strength,
         strength: e.strength,
         target: e.target ?? undefined,
@@ -202,14 +220,17 @@ export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, 
 
   // 地形：按地形类型重建
   useEffect(() => {
-    if (!terrainGroup.current) return;
-    terrainRef.current?.dispose();
-    terrainGroup.current.clear();
+    const group = terrainGroup.current;
+    if (!showTerrain || !group) return;
     const built = buildTerrain(state.env.terrain, 11);
     terrainRef.current = built;
-    terrainGroup.current.add(built.group);
-    return () => built.dispose();
-  }, [state.env.terrain]);
+    group.add(built.group);
+    return () => {
+      group.remove(built.group);
+      terrainRef.current = null;
+      built.dispose();
+    };
+  }, [showTerrain, state.env.terrain]);
 
   if (!state) return null;
 
@@ -218,12 +239,16 @@ export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, 
 
   return (
     <FrameBusContext.Provider value={frameBus}>
+      {flat && <OrthographicCamera manual makeDefault near={0.01} far={100000}/>}
       {onRendered && <CaptureFrame onRendered={onRendered} />}
       {timelineDriven && showBackground && backgroundTexture &&
         <Backdrop texture={backgroundTexture} mix={state.env.stageTextureMix}/>}
 
       {/* 环境光：只负责没有死黑 */ }
+      {flat ? <ambientLight intensity={Math.PI} color="white"/> : <>
       <ambientLight intensity={SCENE_AMBIENT} color="#efe6d6" />
+      {state.env.cameraFillEnabled && <CameraFill intensity={state.env.cameraFillIntensity ?? CAMERA_FILL_DEFAULTS.cameraFillIntensity}
+        color={state.env.cameraFillColor ?? CAMERA_FILL_DEFAULTS.cameraFillColor}/>}
       <hemisphereLight
         ref={hemi}
         args={[p.sky, p.ground, tl.sky]}
@@ -260,10 +285,14 @@ export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, 
         intensity={tl.fill}
         color={p.fill}
       />
+      </>}
 
-      <group ref={terrainGroup} visible={showBackground} />
+      <group ref={terrainGroup} visible={showTerrain} />
+      {showBackground && state.env.stageTexture === PALACE_STAGE && <PalaceCourt />}
+      {state.layers?.filter(layer => !excluded?.includes('layer:' + layer.id))
+        .map(layer => <ImageLayer key={layer.id} layer={layer}/>)}
 
-      {showBackground && <ContactShadows
+      {showTerrain && !flat && <ContactShadows
         position={[0, 0.03, 0]}
         opacity={0.34}
         scale={26}
@@ -280,14 +309,18 @@ export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, 
           key={card.id}
           card={card.card}
           instanceId={card.id}
+          unlit={flat}
           showGlow={false}
           cardFx={card.cardFx}
           cardFxReplayKey={replayKey ?? card.cardFxReplayKey}
           cardFxPaused={!state.playing}
           cardFxOpacity={card.o}
+          cardFxSpeed={card.cardFxSpeed}
+          cardFxColor={card.cardFxColor}
+          cardFxParams={card.cardFxParams}
           palette={state.env.palette}
           hovered={state.selectedCardId === card.id}
-          selected={state.selectedCardId === card.id}
+          selected={card.selected}
           onHover={() => { /* 模拟器由外部控制选中 */ }}
           onSelect={(id) => onCardClick(id)}
           onInfo={(id) => onCardDoubleClick(id)}
@@ -297,9 +330,9 @@ export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, 
       ))}
 
       {/* 粒子特效（天气/环境/战场） */ }
-      {state.effects.filter(e => e.visible && !excluded?.includes('effect:'+e.id)).map(e =>
+      {activeEffects.map(e =>
         <Tint key={e.id+'-'+(replayKey ?? '')} color={e.color}>
-          <EffectLayer positions={positions} instances={[{key:e.id, effect:e.effect, intensity:e.strength, strength:e.strength, target:e.target, color:e.color}]}/>
+          <EffectLayer flat={flat} positions={positions} instances={[{key:e.id, effect:e.effect, intensity:e.strength, strength:e.strength, target:e.target, color:e.color}]}/>
         </Tint>
       )}
 
@@ -329,12 +362,54 @@ export function SceneSimulator({ state, replayKey, frame, excluded, onRendered, 
 
       {/* 后处理：轻度 bloom + 暗角 + 噪点 */ }
       <EffectComposer enableNormalPass={false} multisampling={0}>
-        <Bloom intensity={0.6} luminanceThreshold={0.8} luminanceSmoothing={0.3} mipmapBlur />
-        <Vignette offset={0.5} darkness={0.45} />
-        <Noise opacity={0.025} premultiply />
+        {!flat && <Bloom intensity={0.6} luminanceThreshold={0.8} luminanceSmoothing={0.3} mipmapBlur />}
+        {!flat && <Vignette offset={0.5} darkness={0.45} />}
+        {!flat && <Noise opacity={0.025} premultiply />}
+        <StageExposure ev={state.env.exposureEV ?? 0}/>
       </EffectComposer>
     </FrameBusContext.Provider>
   );
+}
+
+function StageExposure({ev}: {ev:number}) {
+  const gain = useMemo(() => new THREE.Uniform(1), []);
+  const effect = useMemo(() => new Effect('StageExposure', `
+    uniform float exposureGain;
+    void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+      // Apply one gain to all linear RGB channels, tapering to unity at display white.
+      float peak = clamp(max(inputColor.r, max(inputColor.g, inputColor.b)), 0.0, 1.0);
+      float scale = exposureGain / (1.0 + (exposureGain - 1.0) * peak);
+      outputColor = vec4(inputColor.rgb * scale, inputColor.a);
+    }`, {blendFunction:BlendFunction.SRC, uniforms:new Map([['exposureGain', gain]])}), [gain]);
+  useLayoutEffect(() => { gain.value = 2 ** THREE.MathUtils.clamp(ev, 0, 3); }, [ev, gain]);
+  useEffect(() => () => effect.dispose(), [effect]);
+  return <primitive object={effect}/>;
+}
+
+function CameraFill({intensity, color}: {intensity:number; color:string}) {
+  const light = useRef<THREE.DirectionalLight>(null);
+  useFrame(({camera}) => {
+    // The light targets the world origin. Placing it one unit opposite the
+    // viewing direction gives parallel front light after orbit or timeline updates.
+    if (light.current) camera.getWorldDirection(light.current.position).negate();
+  });
+  return <directionalLight ref={light} color={color} intensity={intensity}/>;
+}
+
+function ImageLayer({layer}:{layer:SimImageLayer}) {
+  const texture = useLoader(THREE.TextureLoader, layer.src);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const image = texture.image as HTMLImageElement;
+  const width = layer.height * image.width / image.height;
+  return <group position={[layer.x, layer.y, layer.z]} visible={layer.opacity > 0}>
+    {layer.groundShadow && <mesh rotation={[-Math.PI/2,0,0]} position={[0,.009,0]} scale={[width*.39,width*.16,1]}>
+      <circleGeometry args={[1,40]}/><meshBasicMaterial color="#574b3a" transparent depthWrite={false} opacity={layer.opacity*.22}/>
+    </mesh>}
+    <mesh position={[0,layer.height/2,0]} scale={[width,layer.height,1]}>
+      <planeGeometry/><meshBasicMaterial map={texture} transparent alphaTest={.012} depthWrite={false}
+        toneMapped={false} opacity={layer.opacity} side={THREE.DoubleSide}/>
+    </mesh>
+  </group>;
 }
 
 function effectAge(state:SimulatorState,id:string,frame:number) {

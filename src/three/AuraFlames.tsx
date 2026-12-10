@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { CARD_CORNER_RATIO, CARD_WORLD_H, CARD_WORLD_W } from '../core/cardMetrics';
 import { auraNoise } from '../fx/auraNoise';
 import type { FlameFxId } from '../fx/catalog';
+import { numParam, type FxParamValues } from '../fx/params';
 import { CardEffectTime, FrameBusContext } from './bus';
 
 // 以卡宽为单位，顶部给火尖和余烬留出更多空间。
@@ -34,6 +35,7 @@ const vertexShader = `
 const fragmentShader = `
   uniform float uTime;
   uniform float uOpacity;
+  uniform float uIntensity;
   uniform vec3 uPalette[5];
   varying vec2 vCardPos;
   const float halfHeight = ${(CARD_WORLD_H / CARD_WORLD_W / 2).toFixed(6)};
@@ -50,7 +52,7 @@ const fragmentShader = `
     float above = smoothstep(halfHeight - 0.09, halfHeight + 0.08, p.y)
       * (1.0 - smoothstep(0.47, 0.66, abs(p.x)));
     float side = smoothstep(-halfHeight - 0.02, -halfHeight + 0.12, p.y);
-    float reach = mix(0.085, 0.19, side) + 0.18 * above;
+    float reach = (mix(0.085, 0.19, side) + 0.18 * above) * uIntensity;
     vec2 flow = p * vec2(11.0, 4.1) - vec2(0.0, uTime * 2.25);
     float curl = fbm(flow * 0.64 + vec2(uTime * 0.18, 4.3));
     flow.x += (curl - 0.46) * (2.2 + 8.0 * edge);
@@ -77,26 +79,31 @@ const fragmentShader = `
     alpha = max(alpha, spark);
     // 软化光晕外缘，任何角度都看不到矩形画框。
     alpha *= 1.0 - smoothstep(1.0, 1.25, edge / reach);
-    gl_FragColor = vec4(color, alpha * uOpacity);
+    gl_FragColor = vec4(color, alpha * uOpacity * clamp(uIntensity, 0.8, 1.25));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
 
-export function AuraFlames({ paused, opacity, effect }: { paused: boolean; opacity: number; effect: FlameFxId }) {
+export function AuraFlames({ paused, opacity, effect, params }: {
+  paused: boolean; opacity: number; effect: FlameFxId; params?: FxParamValues;
+}) {
   const frameBus = useContext(FrameBusContext);
   const time = useContext(CardEffectTime);
   const material = useRef<THREE.ShaderMaterial>(null);
+  const speed = numParam(params, 'speed', 1);
+  const intensity = numParam(params, 'intensity', 1);
   const initialUniforms = useMemo(() => ({
-    uTime: { value: 0 }, uOpacity: { value: 1 },
+    uTime: { value: 0 }, uOpacity: { value: 1 }, uIntensity: { value: 1 },
     uPalette: { value: new Float32Array(palettes[effect].flat()) },
   }), [effect]);
   useFrame((_, dt) => {
     if (!material.current) return;
     const { uniforms } = material.current;
-    if (time !== undefined) uniforms.uTime.value = time;
-    else if (!paused) uniforms.uTime.value += frameBus.delta ?? dt;
+    if (time !== undefined) uniforms.uTime.value = time * speed;
+    else if (!paused) uniforms.uTime.value += (frameBus.delta ?? dt) * speed;
     uniforms.uOpacity.value = opacity;
+    uniforms.uIntensity.value = intensity;
   });
   return (
     <mesh position-y={centerY * CARD_WORLD_W}>

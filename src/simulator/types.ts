@@ -10,7 +10,9 @@ import type {
   Card, PaletteId, TerrainId, TimeOfDay, WeatherId, EffectId,
 } from '../core/schema';
 import { emptyAnimation, type Animation } from './animation';
+import type { AnimConfig } from '../lib/animation/types';
 import type { CardFxId } from '../fx/catalog';
+import type { FxParamValues } from '../fx/params';
 
 // 向外再导出一次，供控制面板等直接从 ./types 一站式引入
 export type { TerrainId, WeatherId, TimeOfDay, PaletteId, EffectId };
@@ -38,12 +40,22 @@ export interface SimCard {
   selected: boolean;
   /** 卡牌自身特效（来自 src/fx/catalog.ts 的 CARD_FX，与舞台特效分离） */
   cardFx?: CardFxId;
+  /** 卡牌特效的播放速度倍率，1 为原速（缺省按 1 处理） */
+  cardFxSpeed?: number;
+  /** 卡牌特效的自定义颜色（hex，缺省按特效默认色处理，如沙化的沙黄） */
+  cardFxColor?: string;
+  /**
+   * 卡牌特效的可调参数（key 见 src/fx/params.ts）。
+   * 未设置的项按「用户保存的默认值 → 参数表默认值」补齐，越界值在解析时收敛。
+   */
+  cardFxParams?: FxParamValues;
   cardFxReplayKey?: number;
 }
 
 /* --------------------------------- 舞台环境 --------------------------------- */
 
 export interface SimStageEnv {
+  renderMode?: '2d' | '3d';
   /** 地形类型 */
   terrain: TerrainId;
   /** 天气 */
@@ -56,6 +68,12 @@ export interface SimStageEnv {
   stageTexture?: string;
   /** 舞台贴图混合强度 0..1 */
   stageTextureMix: number;
+  /** 从镜头朝向舞台的平行光 */
+  cameraFillEnabled?: boolean;
+  cameraFillIntensity?: number;
+  cameraFillColor?: string;
+  /** 对已渲染舞台做保色提亮，单位 EV。 */
+  exposureEV?: number;
 }
 
 /* --------------------------------- 相机/运镜 --------------------------------- */
@@ -77,26 +95,99 @@ export interface SimCamera {
 
 /* --------------------------------- 文字元素 --------------------------------- */
 
+export interface ClipRange { startFrame: number; endFrame: number }
+
+/**
+ * 舞台文字元素：与文字编辑器的模板配置共用全部样式字段。
+ * 尺寸字段一律按「画面短边的百分比」表达；x/y 为画面百分比 0..100。
+ * 旧存档的 fontSize(px) / fontWeight / opacity 保留为可选字段，载入时迁移。
+ */
 export interface SimText {
   id: string;
-  text: string;
-  x: number;   // 屏幕百分比 0..1
-  y: number;   // 屏幕百分比 0..1
+  clip?: ClipRange;
   z?: number;  // 三维深度（相机方向），0 = 贴近相机
-  fontSize: number;  // px
-  color: string;
-  fontFamily: string;
-  fontWeight: 'normal' | 'bold' | '100' | '200' | '300' | '400' | '500' | '600' | '700' | '800' | '900';
-  align: 'left' | 'center' | 'right';
-  opacity: number;
   visible: boolean;
+  text: string;
+  fontId: string;
+  fontFamily: string;
+  fontVariant: 'normal' | 'italic';
+  color: string;
+  /** 字号：画面短边百分比 1..100 */
+  size: number;
+  x: number;   // 屏幕百分比 0..100
+  y: number;   // 屏幕百分比 0..100
+  weight: number;
+  direction: 'horizontal' | 'vertical';
+  align: 'left' | 'center' | 'right';
+  /** 字间距：短边百分比，可为负值 */
+  letterSpacing: number;
+  stroke: boolean;
+  strokeColor: string;
+  strokeWidth: number;
+  shadow: boolean;
+  shadowColor: string;
+  shadowOpacity: number;
+  shadowX: number;
+  shadowY: number;
+  shadowBlur: number;
+  textBg: boolean;
+  textBgColor: string;
+  textBgPadding: number;
+  textBgRadius: number;
+  /** 模板动画：入场 / 出场与停留时长（模拟器本身的时间轴仍独立） */
+  hold: number;
+  anim: AnimConfig;
+  /** 套用模板时记录来源 id；配置已是副本，后续修改不回写模板 */
+  templateId?: string;
+  /** @deprecated 旧存档字段，载入时迁移 */
+  fontSize?: number;
+  /** @deprecated */
+  fontWeight?: string;
+  /** @deprecated */
+  opacity?: number;
 }
+
+export const DEFAULT_SIM_TEXT: Omit<SimText, 'id' | 'clip'> = {
+  visible: true,
+  text: '新文字',
+  fontId: 'noto-sans-sc',
+  fontFamily: 'Noto Sans SC',
+  fontVariant: 'normal',
+  color: '#efe6d6',
+  size: 12,
+  x: 50,
+  y: 50,
+  weight: 500,
+  direction: 'horizontal',
+  align: 'center',
+  letterSpacing: 0,
+  stroke: false,
+  strokeColor: '#0b0d13',
+  strokeWidth: 0.6,
+  shadow: false,
+  shadowColor: '#000000',
+  shadowOpacity: 60,
+  shadowX: 0.5,
+  shadowY: 0.5,
+  shadowBlur: 2,
+  textBg: false,
+  textBgColor: '#7c6cff',
+  textBgPadding: 1.5,
+  textBgRadius: 1,
+  hold: 1.4,
+  anim: {
+    enter: { kind: 'fade', direction: 'up', distance: 1, scale: 0.6, duration: 0.6, easing: 'ease-out' },
+    exit: { kind: 'fade', direction: 'up', distance: 1, scale: 0.6, duration: 0.6, easing: 'ease-in' },
+  },
+};
 
 /* --------------------------------- 特效 --------------------------------- */
 
 export interface SimEffect {
   id: string;
   effect: EffectId;
+  /** 帧区间含起点、不含终点。旧存档省略时覆盖整个时间轴。 */
+  clip?: ClipRange;
   /** 强度 0..1 */
   strength: number;
   /** 目标卡牌 id（空则全场/居中） */
@@ -109,6 +200,8 @@ export interface SimEffect {
 /* --------------------------------- 模拟器完整状态 --------------------------------- */
 
 export interface SimulatorState {
+  /** 透明图层的位置以底边中心为锚点，高度使用舞台世界单位。 */
+  layers?: SimImageLayer[];
   animation?: Animation;
   /** 舞台上的卡牌 */
   cards: SimCard[];
@@ -132,6 +225,10 @@ export interface SimulatorState {
 
 /* --------------------------------- 默认值 --------------------------------- */
 
+export const CAMERA_FILL_DEFAULTS = {
+  cameraFillEnabled:false, cameraFillIntensity:1.5, cameraFillColor:'#ffffff',
+};
+
 export const DEFAULT_SIM_STATE: SimulatorState = {
   cards: [],
   libraryCards: [],
@@ -143,6 +240,9 @@ export const DEFAULT_SIM_STATE: SimulatorState = {
     palette: 'ink',
     stageTexture: undefined,
     stageTextureMix: 0.5,
+    renderMode: '3d',
+    ...CAMERA_FILL_DEFAULTS,
+    exposureEV: 0,
   },
   camera: {
     px: 0, py: 12, pz: 14,
@@ -162,11 +262,15 @@ export const DEFAULT_SIM_STATE: SimulatorState = {
 /* --------------------------------- 事件类型 --------------------------------- */
 
 export type SimulatorAction =
+  | { type: 'SET_LAYER'; id: string; patch: Partial<SimImageLayer> }
+  | { type: 'ADD_LAYER'; layer: SimImageLayer }
+  | { type: 'REMOVE_LAYER'; id: string }
   | { type: 'EDIT_ANIMATION'; update: (a: Animation) => Animation }
   | { type: 'ADD_CARD'; card: SimCard }
   | { type: 'REMOVE_CARD'; id: string }
   | { type: 'SET_CARD'; id: string; patch: Partial<Omit<SimCard, 'id' | 'card' | 'selected'>> }
   | { type: 'SELECT_CARD'; id: string | null }
+  | { type: 'SELECT_CARDS'; ids: string[] }
   | { type: 'ADD_TO_LIBRARY'; card: SimCard }
   | { type: 'ADD_MANY_TO_LIBRARY'; cards: SimCard[] }
   | { type: 'DRAG_TO_STAGE'; cardId: string }
@@ -184,3 +288,15 @@ export type SimulatorAction =
   | { type: 'SET_PLAYING'; playing: boolean }
   | { type: 'SET_SPEED'; speed: number }
   | { type: 'RESET' };
+
+export interface SimImageLayer {
+  id: string;
+  name: string;
+  src: string;
+  x: number;
+  y: number;
+  z: number;
+  height: number;
+  opacity: number;
+  groundShadow?: boolean;
+}

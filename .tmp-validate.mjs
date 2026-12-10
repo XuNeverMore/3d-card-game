@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+import { validateSave } from './src/simulator/saveContract.ts';
+import { normalizeAnimation } from './src/simulator/animation.ts';
+import { DEFAULT_SIM_STATE } from './src/simulator/types.ts';
+const rec = JSON.parse(fs.readFileSync('D:/vibe_videos/王忠嗣/人物卡分镜/S13-three-factions.json', 'utf8'));
+console.log('issues', JSON.stringify(validateSave(rec)).slice(0, 300));
+const a = normalizeAnimation({ ...DEFAULT_SIM_STATE, ...rec.state });
+console.log('anim ok, tracks', a.tracks.length, 'duration', a.duration);
+const fx = rec.state.animation.tracks.filter((t) => t.property === 'cardFx');
+for (const t of fx) console.log(t.target, JSON.stringify(t.keys.map((k) => [k.frame, k.value])));

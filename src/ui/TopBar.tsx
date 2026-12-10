@@ -39,6 +39,8 @@ export function TopBar({ tab, onTab, onHome, home = false }: Props) {
           ✦ AI 拆解
         </button>
         <Link className="btn" href="/library" title="牌库 / 导入导出 (Ctrl+K)">❐ 牌库</Link>
+        <Link className="btn" href="/saves" title="浏览、整理、打开模拟器存档">▣ 存档</Link>
+        <Link className="btn" href="/templates" title="浏览可复用模板，载入时自动复制副本">✧ 模板</Link>
         <Link className="btn" href="/styles" title="浏览和编辑卡牌正面样式">◈ 卡面样式</Link>
         <Link className="btn" href="/backs" title="按势力管理卡背">▦ 卡背</Link>
         <Link className="btn" href="/effects" title="浏览与预览全部可复用特效">✧ 卡牌特效</Link>

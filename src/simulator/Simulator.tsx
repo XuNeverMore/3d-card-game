@@ -15,31 +15,52 @@ import './animation.css';
  *   · 文字：在舞台上添加任意文字，可调字体/颜色/大小/位置/透明度
  *   · 元素位移：选中卡牌后可调整 X/Y/Z 位置、缩放、旋转、不透明度
  *   · 缩放预设：预设几个卡牌在舞台中的大小，统一修改缩放
- *   · 存档：将当前舞台状态保存为 JSON 文件，或存入本地存档；下次可继续游玩
+ *   · 存档：顶部浮层浏览并载入已有存档，也可将当前舞台另存到项目
  *   · 左侧控制面板可关闭；顶部提供返回首页入口
  *
  * 本组件完全独立于「项目/时间轴」体系，只依赖 React + @react-three/fiber，
  * 可直接拷贝 `src/simulator/` 目录到其他项目使用。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useSimulator } from './useSimulator';
 import { AnimationTimeline } from './AnimationTimeline';
-import { evaluate, FPS, normalizeAnimation, objects } from './animation';
+import { evaluate, FPS, normalizeAnimation, objects, recordingSpeed, type Patch } from './animation';
 import { useAnimationEditor } from './useAnimationEditor';
+import { SpeedOptions } from './SpeedOptions';
+import { NumericSlider } from '../components/NumericSlider';
+import { clipVisibleAt } from './effectClips';
 import { useAnimationRecording } from './recording';
 import { SimulatorStage } from './SimulatorStage';
 import { SimulatorControls } from './SimulatorControls';
+import { textStyle } from '@/lib/text-template/textStyle';
+import { visualAt as templateVisualAt } from '@/lib/text-template/animation';
+import { PALACE_STAGE, palaceSave, palaceShots } from './palacePresets';
 import type { Card } from '../core/schema';
 import { DEFAULT_SIM_STATE, type SimulatorState } from './types';
-import { downloadBlob } from '../ui/download';
+import { SavesPage } from '../ui/SavesPage';
+import { TemplatesPage } from '../ui/TemplatesPage';
+import { toast, useToast } from '../ui/toast';
+import { parseStageSource, paintStage } from '../cards/stageArt';
 import { api } from '../api';
 import { useRouter } from 'next/navigation';
 
 /** 浏览器端兜底临时存档；正式存档由服务端写入 data/store.json */
 const SIM_TEMP_KEY = 'stagecraft.sim.temp.v1';
 const SIM_AUTOSAVE_ID = 'sim-autosave';
+
+type Backup = { state: SimulatorState; pendingId?: string };
+function readBackup(key: string): Backup | null {
+  try { return JSON.parse(localStorage.getItem(key) ?? 'null'); }
+  catch { return null; }
+}
+function writeBackup(key: string, backup: Backup) {
+  try {
+    localStorage.setItem(key, JSON.stringify(backup));
+    return true;
+  } catch { return false; }
+}
 
 function newSimId() { return `sim-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`; }
 
@@ -58,6 +79,8 @@ function mergeSimulatorState(saved: Partial<SimulatorState>): SimulatorState {
 }
 
 export interface SimulatorProps {
+  saveId?: string;
+  presetTitle?: string;
   /** 初始状态（部分覆盖默认值） */
   initialState?: Partial<SimulatorState>;
   /** 卡牌被点击时的回调 */
@@ -71,16 +94,20 @@ export interface SimulatorProps {
 /** 舞台模拟器主组件 */
 export function Simulator({
   initialState,
+  saveId,
+  presetTitle,
   onCardClick,
   onCardDoubleClick,
   className,
 }: SimulatorProps) {
   const router = useRouter();
   const sim = useSimulator(initialState);
-  const { state, addCard, removeCard, addText, removeText, addEffect, removeEffect, setSpeed,
+  const { state, addCard, setSpeed,
     addManyToLibrary:addManyToLibraryAction, dragToStage:dragToStageAction, removeFromStage:removeFromStageAction,
     setScalePreset:setScalePresetAction, loadState:loadStateAction } = sim;
   const editor=useAnimationEditor(sim);
+  const exportSpeed = recordingSpeed(state.speed, editor.animation.recordingSpeed);
+  const exportSeconds = editor.animation.duration / FPS / exportSpeed;
   const capture=useAnimationRecording();
   const recording=capture.frame !== null;
   const [recordDialog,setRecordDialog]=useState(false);
@@ -93,9 +120,9 @@ export function Simulator({
   const view=useMemo(()=>{
     if(capture.frame===null)return editor.view;
     const result=evaluate(state,capture.frame);
-    return {...result, playing:true,speed:1,selectedCardId:null,cards:result.cards.map(c=>({...c,selected:false})),
+    return {...result, playing:true,speed:exportSpeed,selectedCardId:null,cards:result.cards.map(c=>({...c,selected:false})),
       texts:result.texts.filter(t=>!editor.animation.excluded.includes('text:'+t.id))};
-  },[state,editor.view,editor.animation.excluded,capture.frame]);
+  },[state,editor.view,editor.animation.excluded,capture.frame,exportSpeed]);
   function openRecording() {
     resume.current=editor.playing;
     editor.play(false);capture.setError('');setRecordDialog(true);
@@ -104,144 +131,216 @@ export function Simulator({
     setRecordDialog(false);if(resume.current)editor.play(true);
   }
 
+  const [compactInspector, setCompactInspector] = useState(false);
   const [showControls, setShowControls] = useState(true);
+  const [saveBrowserOpen, setSaveBrowserOpen] = useState(false);
+  /** 载入浮层的页签：普通存档 / 可复用模板 */
+  const [saveBrowserTab, setSaveBrowserTab] = useState<'saves' | 'templates'>('saves');
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const toasts = useToast((s) => s.items);
   const [importingFromLibrary, setImportingFromLibrary] = useState(false);
   const [libraryDecks, setLibraryDecks] = useState<{ deckId: string; deckTitle: string; card: Card }[]>([]);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [dragCardId, setDragCardId] = useState<string | null>(null);
-  const [saveTitle, setSaveTitle] = useState('');
+  const [saveTitle, setSaveTitle] = useState(presetTitle ?? '');
+  const [loadError, setLoadError] = useState('');
   const [tempHydrated, setTempHydrated] = useState(false);
   const [autoSaveStatus, setAutoSaveStatus] = useState<'loading' | 'saving' | 'saved' | 'error'>('loading');
   const [isSavingProject, setIsSavingProject] = useState(false);
   const hasInitialState = useRef(Boolean(initialState)).current;
-  const tempHydratedRef = useRef(false);
+  const destination = useRef({id: saveId ?? SIM_AUTOSAVE_ID, title: '模拟器自动存档', automatic: true});
+  const backupKey = presetTitle ? SIM_TEMP_KEY + ':preset:' + presetTitle
+    : saveId && saveId !== SIM_AUTOSAVE_ID ? SIM_TEMP_KEY + ':' + saveId : SIM_TEMP_KEY;
+  const skipRestoredState = useRef(false);
+  const pendingWrite = useRef<(Backup & { writing?: Promise<void> }) | null>(null);
   const autoWrites = useRef(Promise.resolve());
-  const persistAuto = useCallback((snapshot: SimulatorState) => {
-    const write = autoWrites.current.then(() => api.saveSimulatorSave({
-      id: SIM_AUTOSAVE_ID, title: '模拟器自动存档', automatic: true, state: snapshot,
-    }));
-    autoWrites.current = write.then(() => {}, () => {});
+  const persistAuto = useCallback((keepalive = false) => {
+    const pending = pendingWrite.current;
+    if (!pending) return Promise.resolve();
+    if (pending.writing) return pending.writing;
+    const payload = {...destination.current, state: pending.state};
+    const write = autoWrites.current.then(async () => {
+      await api.saveSimulatorSave(payload, keepalive);
+      if (pendingWrite.current !== pending) return;
+      pendingWrite.current = null;
+      if (readBackup(backupKey)?.pendingId === pending.pendingId) writeBackup(backupKey, { state: pending.state });
+      setAutoSaveStatus('saved');
+    }).catch(() => {
+      pending.writing = undefined;
+      if (pendingWrite.current === pending) setAutoSaveStatus('error');
+    });
+    pending.writing = write;
+    autoWrites.current = write;
     return write;
-  }, []);
-  const latestStateRef = useRef(state);
-  latestStateRef.current = state;
+  }, [backupKey]);
 
   const [textures,setTextures]=useState<Map<string,THREE.Texture>>(new Map());
   const textureSources=useMemo(()=>[...new Set([state.env.stageTexture,
-    ...editor.animation.tracks.filter(t=>t.target==='env' && t.property==='stageTexture').flatMap(t=>t.keys.map(k=>k.value)),
-    editor.draft.env?.stageTexture].filter((v):v is string=>typeof v==='string' && !!v))],[state.env.stageTexture,editor.animation.tracks,editor.draft]);
+    ...editor.animation.tracks.filter(t=>t.target==='env' && t.property==='stageTexture').flatMap(t=>t.keys.map(k=>k.value))
+    ].filter((v):v is string=>typeof v==='string' && !!v))],[state.env.stageTexture,editor.animation.tracks]);
   const sourceKey=JSON.stringify(textureSources);
-  const jsonInputRef = useRef<HTMLInputElement>(null);
+
+  /* ---------- 载入存档浮层：选中后进入对应存档的模拟器页面 ---------- */
+  useEffect(() => {
+    if (!saveBrowserOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSaveBrowserOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [saveBrowserOpen]);
+
+  const pickSave = useCallback(async (id: string) => {
+    setSaveBrowserOpen(false);
+    await persistAuto();
+    router.push('/simulator/' + encodeURIComponent(id));
+  }, [persistAuto, router]);
 
   /* ---------- 返回首页 ---------- */
   const goHome = useCallback(async () => {
-    if (tempHydratedRef.current) {
-      try { await persistAuto(latestStateRef.current); }
-      catch { setAutoSaveStatus('error'); }
-    }
+    await persistAuto();
     router.push('/');
   }, [router, persistAuto]);
 
-  /* ---------- 舞台贴图：加载并设为 Three 背景 ---------- */
+  /* ---------- 舞台贴图：普通 URL 加载 + 程序舞台离屏绘制 ---------- */
   useEffect(()=>{
     let active=true;
     const loaded=new Map<string,THREE.Texture>();
     setTextures(new Map());
-    for(const url of textureSources) {
-      new THREE.TextureLoader().load(url,texture=>{
+
+    for(const source of textureSources) {
+      if (source === PALACE_STAGE) continue;
+      const preset=parseStageSource(source);
+      if(preset) {
+        // 程序舞台：离屏 canvas 现画一张贴图
+        const canvas=document.createElement('canvas');
+        canvas.width=1280; canvas.height=720;
+        const ctx=canvas.getContext('2d');
+        if(!ctx) continue;
+        paintStage(ctx,preset,canvas.width,canvas.height,0);
+        const tex=new THREE.CanvasTexture(canvas);
+        tex.colorSpace=THREE.SRGBColorSpace;
+        loaded.set(source,tex);
+        continue;
+      }
+      new THREE.TextureLoader().load(source,texture=>{
         if(!active){texture.dispose();return;}
         texture.colorSpace=THREE.SRGBColorSpace;
-        loaded.set(url,texture);setTextures(new Map(loaded));
+        loaded.set(source,texture);setTextures(new Map(loaded));
       },undefined,err=>console.warn('[Simulator] 背景贴图读取失败',err));
     }
-    return ()=>{active=false;loaded.forEach(t=>t.dispose());};
+
+    setTextures(new Map(loaded));
+    return ()=>{
+      active=false;
+      loaded.forEach(t=>t.dispose());
+    };
   },[sourceKey]);
+
+  const stageFrame = capture.frame ?? editor.frame;
+  const visibleTexts = view.texts.filter(text => clipVisibleAt(text, stageFrame));
+  const stagePreset = parseStageSource(view.env.stageTexture);
+  const backgroundTexture = textures.get(view.env.stageTexture ?? '');
+  useLayoutEffect(() => {
+    if (!stagePreset?.animated || !(backgroundTexture instanceof THREE.CanvasTexture)) return;
+    const canvas: HTMLCanvasElement = backgroundTexture.image;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    paintStage(ctx, stagePreset, canvas.width, canvas.height, stageFrame / FPS);
+    backgroundTexture.needsUpdate = true;
+  }, [backgroundTexture, stagePreset, stageFrame]);
 
   /* ---------- 优先恢复首页点选的存档，其次服务端自动存档，再回退浏览器临时存档 ---------- */
   useEffect(() => {
+    const backup = readBackup(backupKey);
+    if (presetTitle) {
+      // Consume a legacy one-shot link only after its dedicated preview mounts.
+      const pending = sessionStorage.getItem('stagecraft.sim.load');
+      if (palaceShots.some(s => s.id === pending)) sessionStorage.removeItem('stagecraft.sim.load');
+      if (backup?.state) loadStateAction(mergeSimulatorState(backup.state));
+      skipRestoredState.current = true;
+      setTempHydrated(true);
+      return;
+    }
     let cancelled = false;
+    let restored = true;
     const restore = async () => {
       try {
-        const pending = sessionStorage.getItem('stagecraft.sim.load');
-
-        if (pending) {
+        if (saveId) {
           try {
-            const record = await api.getSimulatorSave(pending);
+            const record = await api.getSimulatorSave(saveId);
             if (!cancelled) {
-              loadStateAction(mergeSimulatorState(record.state));
-              sessionStorage.removeItem('stagecraft.sim.load');
+              const unsynced = backup?.pendingId && backup.state;
+              loadStateAction(mergeSimulatorState(unsynced || record.state));
+              skipRestoredState.current = !unsynced;
+              destination.current = { id: saveId, title: record.title, automatic: record.automatic ?? false };
+              setSaveTitle(record.title);
+              if (sessionStorage.getItem('stagecraft.sim.load') === saveId) sessionStorage.removeItem('stagecraft.sim.load');
             }
-            return;
           } catch (err) {
-            console.warn('[Simulator] 项目存档读取失败', err);
+            restored = false;
+            if (!cancelled) setLoadError(err instanceof Error && err.message.startsWith('404 ')
+              ? '这个存档不存在或已删除。' : '读取存档失败，请刷新重试。');
           }
-        } else if (!hasInitialState) {
+          return;
+        }
+        const pending = sessionStorage.getItem('stagecraft.sim.load');
+        if (pending) {
+          restored = false;
+          router.replace(palaceShots.some(s => s.id === pending) ? '/simulator?preset=' + pending : '/simulator/' + encodeURIComponent(pending));
+          return;
+        }
+        if (!hasInitialState) {
           try {
             const record = await api.getSimulatorSave(SIM_AUTOSAVE_ID);
-            if (!cancelled) loadStateAction(mergeSimulatorState(record.state));
+            if (!cancelled) {
+              const unsynced = backup?.pendingId && backup.state;
+              loadStateAction(mergeSimulatorState(unsynced || record.state));
+              skipRestoredState.current = !unsynced;
+            }
             return;
           } catch { /* 服务端存档不可用时回退到本地临时备份 */ }
-          try {
-            const raw = localStorage.getItem(SIM_TEMP_KEY);
-            const payload = raw ? JSON.parse(raw) as { state?: Partial<SimulatorState> } : null;
-            if (payload?.state && !cancelled) loadStateAction(mergeSimulatorState(payload.state));
-          } catch (err) {
-            console.warn('[Simulator] 本地临时存档读取失败', err);
-          }
+          if (backup?.state && !cancelled) loadStateAction(mergeSimulatorState(backup.state));
         }
       } finally {
-        if (!cancelled) {
-          tempHydratedRef.current = true;
+        if (!cancelled && restored) {
           setTempHydrated(true);
         }
       }
     };
     void restore();
     return () => { cancelled = true; };
-  }, [hasInitialState, loadStateAction]);
+  }, [backupKey, hasInitialState, loadStateAction, presetTitle, router, saveId]);
 
   /* ---------- 每次编辑后写本机备份，并将完整 JSON 自动保存到项目数据 ---------- */
   useEffect(() => {
     if (!tempHydrated) return;
-    let cancelled = false;
-    try {
-      localStorage.setItem(SIM_TEMP_KEY, JSON.stringify({ updatedAt: new Date().toISOString(), state }));
-    } catch (err) {
-      console.warn('[Simulator] 浏览器临时备份写入失败', err);
+    if (skipRestoredState.current) {
+      skipRestoredState.current = false;
+      setAutoSaveStatus('saved');
+      return;
     }
+    if (presetTitle) {
+      setAutoSaveStatus(writeBackup(backupKey, {state}) ? 'saved' : 'error');
+      return;
+    }
+    const backup = { state, pendingId: newSimId() };
+    pendingWrite.current = backup;
+    writeBackup(backupKey, backup);
     setAutoSaveStatus('saving');
-    const timer = window.setTimeout(() => {
-      persistAuto(state)
-        .then(() => { if (!cancelled) setAutoSaveStatus('saved'); })
-        .catch((err) => {
-          console.warn('[Simulator] 项目自动存档写入失败', err);
-          if (!cancelled) setAutoSaveStatus('error');
-        });
-    }, 350);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [state, tempHydrated, persistAuto]);
+    const timer = window.setTimeout(() => void persistAuto(), 350);
+    return () => window.clearTimeout(timer);
+  }, [backupKey, state, tempHydrated, persistAuto, presetTitle]);
 
   /* ---------- 页面刷新/关闭时兜底写入本机和项目自动存档 ---------- */
   useEffect(() => {
-    const saveOnExit = () => {
-      if (!tempHydratedRef.current) return;
-      const payload = { id: SIM_AUTOSAVE_ID, title: '模拟器自动存档', automatic: true, state: latestStateRef.current };
-      try {
-        localStorage.setItem(SIM_TEMP_KEY, JSON.stringify({ updatedAt: new Date().toISOString(), state: payload.state }));
-      } catch { /* ignore local fallback failure */ }
-      void fetch('/api/simulator-saves', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
-        keepalive: true,
-      }).catch(() => {});
-    };
+    const saveOnExit = () => { void persistAuto(true); };
     window.addEventListener('pagehide', saveOnExit);
-    return () => window.removeEventListener('pagehide', saveOnExit);
-  }, []);
+    return () => {
+      window.removeEventListener('pagehide', saveOnExit);
+      void persistAuto();
+    };
+  }, [persistAuto]);
 
   /* ---------- 从牌库导入卡牌（入菜单，不直接上舞台） ---------- */
   const loadLibrary = useCallback(async () => {
@@ -295,48 +394,49 @@ export function Simulator({
     }
   }, [dragCardId, dragToStage]);
 
-  /* ---------- 从 JSON 文件加载（兼容用户备份导入） ---------- */
-  const handleJsonImport = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      try {
-        const data = JSON.parse(ev.target!.result as string) as { state?: SimulatorState };
-        if (!data.state) throw new Error('此文件缺少模拟器舞台数据');
-        loadStateAction(mergeSimulatorState(data.state));
-        editor.resetTime();
-      } catch (err) {
-        capture.setError(err instanceof Error ? err.message : '存档文件格式错误');
-      }
-    };
-    reader.readAsText(f);
-    e.target.value = '';
-  }, [loadStateAction]);
-
   /* ---------- 手动创建项目内 JSON 存档，首页可查看 ---------- */
   const saveToProject = useCallback(async () => {
     setIsSavingProject(true);
     try {
-      await api.saveSimulatorSave({
+      const record = await api.saveSimulatorSave({
         id: newSimId(),
         title: saveTitle.trim() || '舞台模拟器存档',
         automatic: false,
         state,
       });
-      setSaveTitle('');
       setAutoSaveStatus('saved');
+      router.replace('/simulator/' + encodeURIComponent(record.id));
     } catch (err) {
       console.warn('[Simulator] 项目存档写入失败', err);
       setAutoSaveStatus('error');
     } finally {
       setIsSavingProject(false);
     }
-  }, [state, saveTitle]);
+  }, [state, saveTitle, router]);
+
+  /* ---------- 把当前舞台存为可复用模板（模板本体，之后只读） ---------- */
+  const saveAsTemplate = useCallback(async () => {
+    if (savingTemplate) return;
+    const title = window.prompt('模板名称', saveTitle.trim() || '舞台模板');
+    if (title === null) return;
+    setSavingTemplate(true);
+    try {
+      const record = await api.createTemplate({ title: title.trim() || '未命名模板', state });
+      toast(`模板「${record.title}」已保存，可在 /templates 复用`, 'ok');
+    } catch (err) {
+      console.warn('[Simulator] 模板保存失败', err);
+      toast(`模板保存失败：${(err as Error).message}`, 'error');
+    } finally {
+      setSavingTemplate(false);
+    }
+  }, [state, saveTitle, savingTemplate]);
+
+  if (loadError) return <div role="alert">{loadError} <a href="/">返回首页</a></div>;
+  if (!tempHydrated) return <span role="status">正在载入存档…</span>;
 
   return (
     <div
-      className={`simulator ${className ?? ''}`}
+      className={`simulator ${showControls ? 'with-docks' : ''} ${compactInspector ? 'inspect-mode' : ''} ${className ?? ''}`}
       style={{
         position: 'relative',
         width: '100%',
@@ -345,8 +445,8 @@ export function Simulator({
         overflow: 'hidden',
       }}
     >
-      {/* 顶部操作栏：返回首页、存档/读档、开关控制面板 */}
-      <header className="simulator-topbar" inert={recordDialog || recording}>
+      {/* 顶部操作栏：返回首页、载入存档/保存、开关控制面板 */}
+      <header className="simulator-topbar" inert={recordDialog || recording || saveBrowserOpen}>
         <button
           className="btn small ghost"
           onClick={goHome}
@@ -355,28 +455,46 @@ export function Simulator({
           ← 返回首页
         </button>
         <span className="spacer" />
+        <a className="btn small ghost" href="/simulator/docs" target="_blank" rel="noreferrer">关键帧 JSON 手册</a>
         <span className={`sim-autosave-status ${autoSaveStatus}`} role="status">
-          {autoSaveStatus === 'loading' ? '自动存档准备中…' : autoSaveStatus === 'saving' ? '项目 JSON 保存中…' : autoSaveStatus === 'saved' ? '✓ 已保存到项目' : '项目存档失败（本机有备份）'}
+          {presetTitle ? presetTitle + (autoSaveStatus === 'error' ? ' · 本机保存失败' : ' · 修改自动保存在本机') : autoSaveStatus === 'loading' ? '自动存档准备中…' : autoSaveStatus === 'saving' ? '项目 JSON 保存中…' : autoSaveStatus === 'saved' ? '✓ 已保存到项目' : '项目存档失败'}
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <input
-            ref={jsonInputRef}
-            type="file"
-            accept=".json"
-            hidden
-            onChange={handleJsonImport}
-          />
+          <select className="btn small ghost" aria-label="宫殿运镜预设" value="" disabled={!tempHydrated}
+            title={presetTitle ? '切换宫殿预设预览' : '打开无人空景预览，或套用到当前场景'}
+            onChange={async event => {
+              const value = event.target.value;
+              const apply = value.startsWith('apply:');
+              const shot = palaceShots.find(s => s.id === (apply ? value.slice(6) : value));
+              if (!shot) return;
+              if (!apply) {
+                await persistAuto();
+                router.push('/simulator?preset=' + shot.id);
+                return;
+              }
+              loadStateAction(palaceSave(shot, state));
+              editor.resetTime();
+              editor.select('camera');
+              setSaveTitle(shot.title);
+            }}>
+            <option value="" disabled>宫殿运镜预设</option>
+            <optgroup label="预览无人空景">{palaceShots.map(shot => <option key={shot.id} value={shot.id}>{shot.title} · {shot.seconds} 秒</option>)}</optgroup>
+            {!presetTitle && <optgroup label="套用到当前场景">{palaceShots.map(shot => <option key={shot.id} value={'apply:' + shot.id}>{shot.title} · {shot.seconds} 秒</option>)}</optgroup>}
+          </select>
           <button
             className="btn small ghost"
-            onClick={() => jsonInputRef.current?.click()}
-            title="从 JSON 文件读档"
+            onClick={() => { setSaveBrowserTab('saves'); setSaveBrowserOpen(true); }}
+            title="打开存档列表浮层，选择后载入该存档"
           >
-            📂 读档
+            载入存档
           </button>
-          <button className="btn small ghost" title="下载含时间轴和关键帧的 JSON 存档" onClick={() => {
-            const blob = new Blob([JSON.stringify({ state }, null, 2)], { type: 'application/json' });
-            downloadBlob(blob, (saveTitle.trim() || '舞台动画') + '.json');
-          }}>下载存档</button>
+          <button
+            className="btn small ghost"
+            onClick={() => { setSaveBrowserTab('templates'); setSaveBrowserOpen(true); }}
+            title="打开模板列表浮层，载入时复制副本修改，模板本体不变"
+          >
+            载入模板
+          </button>
           <button
             className="btn small primary"
             onClick={() => void saveToProject()}
@@ -384,6 +502,14 @@ export function Simulator({
             title="将模拟器 JSON 保存到项目数据，并显示在首页存档列表"
           >
             {isSavingProject ? '保存中…' : '💾 保存到项目'}
+          </button>
+          <button
+            className="btn small ghost"
+            onClick={() => void saveAsTemplate()}
+            disabled={savingTemplate}
+            title="把当前舞台存为可复用模板，之后通过复制副本进行二次创作"
+          >
+            {savingTemplate ? '保存模板中…' : '存为模板'}
           </button>
           <button
             className="btn small ghost"
@@ -396,7 +522,7 @@ export function Simulator({
       </header>
 
       {/* 3D 舞台画布 */}
-      <div className="sim-stage-area" inert={recordDialog || recording} style={{left:showControls?'var(--sim-panel-width)':0}}>
+      <div className="sim-stage-area" inert={recordDialog || recording || saveBrowserOpen}>
       <div
         className="simulator-canvas-wrap"
         onDragOver={(e) => e.preventDefault()}
@@ -405,20 +531,21 @@ export function Simulator({
           width:editor.animation.aspect==='16:9'?'min(100cqw, 177.77778cqh)':'min(100cqw, 56.25cqh)',height:'auto'}}
         tabIndex={-1}
       >
-        <SimulatorStage
+        {tempHydrated ? <SimulatorStage
           state={view}
-          frame={capture.frame ?? editor.frame}
+          frame={stageFrame}
           excluded={recording ? editor.animation.excluded : undefined}
-          onRendered={capture.frame===null ? undefined : canvas=>capture.rendered(canvas,capture.frame!,view.texts)}
-          backgroundTexture={textures.get(view.env.stageTexture ?? '')}
+          onRendered={capture.frame===null ? undefined : canvas=>capture.rendered(canvas,capture.frame!,visibleTexts)}
+          backgroundTexture={backgroundTexture}
           onCardClick={(cardId) => {
             if(recording)return;
             editor.select('card:'+cardId);
+            setCompactInspector(true);
             onCardClick?.(cardId);
           }}
           onCardDoubleClick={onCardDoubleClick}
           onCameraChange={camera=>editor.edit('camera',camera)}
-        />
+        /> : <span role="status">正在载入舞台…</span>}
 
         {/* 文字元素 DOM 层（叠加在 3D 画布之上，按屏幕百分比定位） */}
         <div
@@ -431,29 +558,20 @@ export function Simulator({
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
+            // cqmin = 容器短边的 1%，字号与所有尺寸字段按短边百分比计算
+            containerType: 'size',
           }}
         >
-          {view.texts.map((t) => (
+          {visibleTexts.map((t) => (
             <div
               key={t.id}
               className="simulator-text"
-              onClick={()=>{if(!recording)editor.select('text:'+t.id);}}
+              onClick={()=>{if(!recording){editor.select('text:'+t.id);setCompactInspector(true);}}}
               style={{
-                position: 'absolute',
-                left: `${Math.round(t.x * 10000) / 100}%`,
-                top: `${Math.round(t.y * 10000) / 100}%`,
-                transform: 'translate('+(t.align==='left'?'0':t.align==='right'?'-100%':'-50%')+', -50%)',
-                fontSize: t.fontSize / 10.8 + 'cqh',
-                color: t.color,
-                fontFamily: t.fontFamily,
-                fontWeight: t.fontWeight,
-                opacity: t.opacity,
-                textAlign: t.align,
-                whiteSpace: 'nowrap',
+                ...textStyle(t, '1cqmin', templateVisualAt(t.anim, t.hold, stageFrame / FPS)),
+                opacity: (t.opacity ?? 1) * templateVisualAt(t.anim, t.hold, stageFrame / FPS).opacity,
                 pointerEvents: 'auto',
-                userSelect: 'none',
                 cursor: 'default',
-                display: t.visible ? 'block' : 'none',
               }}
             >
               {t.text}
@@ -463,23 +581,13 @@ export function Simulator({
       </div>
 
       </div>
-      <AnimationTimeline editor={editor} onRecord={openRecording} disabled={recordDialog || recording}/>
+      <AnimationTimeline editor={editor} onRecord={openRecording} disabled={recordDialog || recording || saveBrowserOpen}/>
       {/* 控制面板（可关闭） */}
       {showControls && (
-        <div className="simulator-controls-wrap" inert={recordDialog || recording}>
-          <div style={{ padding: 8, borderBottom: '1px solid var(--line)', display: 'flex', gap: 6 }}>
-            <label style={{ fontSize: 11, color: 'var(--text-faint)', flex: 1 }}>存档标题</label>
-            <input
-              type="text"
-              value={saveTitle}
-              onChange={(e) => setSaveTitle(e.target.value)}
-              placeholder="可选"
-              style={{
-                width: 90, fontSize: 11, padding: '2px 4px',
-                background: 'var(--panel-2)', color: 'var(--text)',
-                border: '1px solid var(--line)', borderRadius: 3,
-              }}
-            />
+        <div inert={recordDialog || recording || saveBrowserOpen}>
+          <div className="sim-compact-tabs">
+            <button aria-pressed={!compactInspector} onClick={() => setCompactInspector(false)}>场景与素材</button>
+            <button aria-pressed={compactInspector} onClick={() => setCompactInspector(true)}>属性</button>
           </div>
           <SimulatorControls
             state={view}
@@ -493,36 +601,64 @@ export function Simulator({
             importingFromLibrary={importingFromLibrary}
             libraryDecks={libraryDecks}
             libraryError={libraryError}
-            onCardClick={onCardClick}
-            onCardDoubleClick={onCardDoubleClick}
             addCard={addCard}
-            removeCard={removeCard}
-            setCard={(id,patch)=>editor.edit('card:'+id,patch)}
-            selectCard={id=>editor.select(id?'card:'+id:'env')}
+            select={editor.select}
+            selectCards={editor.selectCards}
+            spaceCards={editor.spaceCards}
+            setCardsParam={editor.setCardsParam}
+            selection={editor.selection}
+            edit={editor.edit}
+            showInspector={() => setCompactInspector(true)}
+            saveTitle={saveTitle} setSaveTitle={setSaveTitle}
+            // cardFxParams 是参数包（对象），不在关键帧字段表里，edit 会原样落到 setCard
+            setCard={(id,patch)=>editor.edit('card:'+id,patch as Patch)}
             setEnv={patch=>editor.edit('env',patch)}
             setCamera={patch=>editor.edit('camera',patch)}
-            addText={addText}
-            removeText={removeText}
-            setText={(id,patch)=>editor.edit('text:'+id,patch)}
-            addEffect={addEffect}
-            removeEffect={removeEffect}
-            setEffect={(id,patch)=>editor.edit('effect:'+id,patch)}
-            setPlaying={editor.play}
+            addText={editor.addTextClip}
+            removeText={editor.removeTextClip}
+            addLayer={sim.addLayer}
+            removeLayer={sim.removeLayer}
+            addEffect={editor.addEffectClip}
+            removeEffect={editor.removeEffectClip}
             setSpeed={setSpeed}
             onReplayCardEffect={editor.replayEffect}
             reset={()=>{sim.reset();editor.resetTime();}}
           />
         </div>
       )}
+      {saveBrowserOpen && <div className="sim-save-mask" onClick={(event) => {
+        if (event.target === event.currentTarget) setSaveBrowserOpen(false);
+      }}>
+        <section className="sim-save-dialog" role="dialog" aria-modal="true" aria-label={saveBrowserTab === 'saves' ? '载入存档' : '载入模板'}>
+          <div className="sim-save-tabs">
+            <button className={saveBrowserTab === 'saves' ? 'on' : ''} onClick={() => setSaveBrowserTab('saves')}>存档</button>
+            <button className={saveBrowserTab === 'templates' ? 'on' : ''} onClick={() => setSaveBrowserTab('templates')}>模板（复制副本）</button>
+          </div>
+          {saveBrowserTab === 'saves'
+            ? <SavesPage embedded onPickSave={(id) => void pickSave(id)} onClose={() => setSaveBrowserOpen(false)} />
+            : <TemplatesPage embedded onPickSave={(id) => void pickSave(id)} onClose={() => setSaveBrowserOpen(false)} />}
+        </section>
+      </div>}
       {(recordDialog || recording) && <div className="sim-record-mask">
         <section className="sim-record-dialog" role="dialog" aria-modal="true" aria-label="录制动画">
           <h2>{recording?'正在录制':'录制动画'}</h2>
           {recording ? <>
             <progress max={editor.animation.duration} value={capture.frame??0}/>
-            <p>{((capture.frame??0)/FPS).toFixed(2)} / {(editor.animation.duration/FPS).toFixed(2)} 秒</p>
+            <p>{exportSpeed}× · {((capture.frame??0)/FPS/exportSpeed).toFixed(2)} / {exportSeconds.toFixed(2)} 秒</p>
             <button onClick={capture.cancel}>取消录制</button>
           </> : <>
-            <p>{editor.animation.aspect} · 1080p · 30 fps · {(editor.animation.duration/FPS).toFixed(2)} 秒</p>
+            <label>录制倍速 <select value={editor.animation.recordingSpeed ?? 'follow'} onChange={ev=>{
+              const value = ev.target.value;
+              editor.update(a => ({...a, recordingSpeed:value === 'follow' ? undefined : Number(value)}));
+            }}>
+              <option value="follow">{state.speed > 0 ? '跟随播放' : '静止时按原速'}（{recordingSpeed(state.speed)}×）</option>
+              <SpeedOptions value={editor.animation.recordingSpeed}/>
+            </select></label>
+            <div className="sim-time-field">自定义倍速
+              <NumericSlider label="自定义录制倍速" value={exportSpeed} min={Math.min(0.01, exportSpeed)} rangeMax={4} step={0.01}
+                onChange={speed => editor.update(a => ({...a, recordingSpeed:speed}))}/> ×
+            </div>
+            <p>{editor.animation.aspect} · 1080p · 30 fps · 预计成片 {exportSeconds.toFixed(2)} 秒</p>
             <fieldset><legend>参与录制的对象</legend>{objects(state).filter(o=>o.id!=='camera').map(o=><label key={o.id}>
               <input type="checkbox" checked={!editor.animation.excluded.includes(o.id)} onChange={ev=>{
                 const include=ev.target.checked;
@@ -532,12 +668,13 @@ export function Simulator({
             <p>镜头跟随关键帧，从头播放到片尾。</p>
             <button onClick={closeRecordingDialog}>返回编辑</button>
             <button className="btn primary" onClick={()=>{
-              if(capture.start(editor.animation,saveTitle.trim()||'舞台动画'))setRecordDialog(false);
+              if(capture.start(editor.animation,saveTitle.trim()||'舞台动画',exportSpeed))setRecordDialog(false);
             }}>开始录制</button>
           </>}
         </section>
       </div>}
       {capture.error && <div className="sim-record-error" role="alert">{capture.error} <button onClick={()=>capture.setError('')}>关闭</button></div>}
+      <div className="toast-wrap">{toasts.map((item) => <div className="toast" key={item.id}>{item.text}</div>)}</div>
     </div>
   );
 }

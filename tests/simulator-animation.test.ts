@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { changeKey, emptyAnimation, evaluate, normalizeAnimation, putKey, type Animation } from '../src/simulator/animation';
-import { DEFAULT_SIM_STATE, type SimCard, type SimulatorState } from '../src/simulator/types';
+import { DEFAULT_SIM_STATE, DEFAULT_SIM_TEXT, type SimCard, type SimulatorState } from '../src/simulator/types';
 import { simulatorReducer } from '../src/simulator/useSimulator';
 
 const card = (id: string): SimCard => ({
@@ -8,7 +8,7 @@ const card = (id: string): SimCard => ({
 });
 const state = (animation?: Animation): SimulatorState => ({
   ...DEFAULT_SIM_STATE, cards: [card('a'), card('b')], animation,
-  texts: [{id:'caption',text:'赤壁',x:.5,y:.5,fontSize:36,color:'#000000',fontFamily:'serif',fontWeight:'bold',align:'center',opacity:1,visible:true}],
+  texts: [{...DEFAULT_SIM_TEXT,id:'caption',text:'赤壁',x:50,y:50,size:12,color:'#000000'}],
 });
 
 describe('模拟器动画存档与求值', () => {
@@ -43,6 +43,20 @@ describe('模拟器动画存档与求值', () => {
     a=changeKey(a,a.tracks[0],60,null);
     a=changeKey(a,a.tracks[0],0,null);
     expect(a.tracks).toEqual([]);
+  });
+  it('可清空字段允许 null 关键帧（卡牌特效速度/颜色），普通数值仍拒收',()=>{
+    const save = (tracks: unknown[]) => ({ ...state(), animation: { ...emptyAnimation(), tracks } });
+    // 卡片没设过 cardFxSpeed 时录制关键帧会写 null，表示「回到缺省」；读档不能因此失败
+    const restored = normalizeAnimation(save([
+      { target:'card:a', property:'cardFxSpeed', keys:[{frame:0,value:null,curve:'linear'},{frame:12,value:null,curve:'linear'}] },
+      { target:'card:a', property:'cardFxColor', keys:[{frame:0,value:null,curve:'linear'}] },
+    ]) as never);
+    expect(restored.tracks.map(t=>t.property)).toEqual(['cardFxSpeed','cardFxColor']);
+    expect(evaluate({ ...state(), animation: restored }, 6).cards[0].cardFxSpeed).toBeUndefined();
+    // 不可清空的数值字段写 null 仍是脏数据
+    expect(() => normalizeAnimation(save([
+      { target:'card:a', property:'x', keys:[{frame:0,value:null,curve:'linear'}] },
+    ]) as never)).toThrow('关键帧数据无效');
   });
   it('旧静态存档得到空时间轴，删除对象会清理对应的关键帧与录制选择',()=>{
     expect(normalizeAnimation(state())).toEqual(emptyAnimation());

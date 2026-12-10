@@ -1,29 +1,82 @@
 import { useEffect, useRef, useState } from 'react';
 import { downloadBlob } from '../ui/download';
-import { FPS, type Animation } from './animation';
+import { elapsedFrames, FPS, type Animation } from './animation';
 import type { SimText } from './types';
 
 export function videoSize(aspect:Animation['aspect']) {
   return aspect==='9:16' ? [1080,1920] as const : [1920,1080] as const;
 }
 
+/** 录制导出：按画面短边百分比绘制文字，与编辑器/预览使用同一套属性 */
 export function drawTexts(ctx:CanvasRenderingContext2D,texts:SimText[]) {
   const {width,height}=ctx.canvas;
+  const unit=Math.min(width,height)/100;
   for(const t of texts) {
-    if(!t.visible || t.opacity<=0) continue;
+    const alpha=t.opacity ?? 1;
+    if(!t.visible || alpha<=0) continue;
     ctx.save();
-    ctx.globalAlpha=t.opacity;
-    ctx.font=t.fontWeight+' '+t.fontSize*height/1080+'px '+t.fontFamily;
-    ctx.fillStyle=t.color; ctx.textAlign=t.align; ctx.textBaseline='middle';
-    ctx.shadowColor='rgba(0,0,0,.6)';ctx.shadowBlur=4*height/1080;ctx.shadowOffsetY=height/1080;
-    ctx.fillText(t.text,t.x*width,t.y*height);
+    ctx.globalAlpha=alpha;
+    const fontPx=unit*t.size;
+    ctx.font=`${t.fontVariant==='italic'?'italic ':''}${t.weight} ${fontPx.toFixed(1)}px "${t.fontFamily}", sans-serif`;
+    ctx.textBaseline='middle';
+    const lines=t.text.split('\n');
+    const lineHeight=fontPx*1.25;
+    const vertical=t.direction==='vertical';
+    const spacing=unit*t.letterSpacing;
+    let blockW=0, blockH=0;
+    if(vertical){
+      const cols=lines.map(line=>Array.from(line));
+      blockW=cols.length*lineHeight;
+      for(const chars of cols) blockH=Math.max(blockH,chars.length ? (chars.length-1)*(fontPx+spacing)+fontPx : fontPx);
+    }else{
+      for(const line of lines) blockW=Math.max(blockW,ctx.measureText(line).width+spacing*Math.max(0,line.length-1));
+      blockH=lineHeight*lines.length;
+    }
+    const cx=t.x/100*width, cy=t.y/100*height;
+    ctx.translate(cx,cy);
+    if(t.textBg){
+      const padX=unit*t.textBgPadding, padY=padX*0.6;
+      ctx.fillStyle=t.textBgColor;
+      ctx.beginPath();
+      ctx.roundRect(-blockW/2-padX,-blockH/2-padY,blockW+padX*2,blockH+padY*2,unit*t.textBgRadius);
+      ctx.fill();
+    }
+    if(t.shadow){
+      const c=t.shadowColor.replace('#','');
+      const hex=c.length===8?c:c.length===3?c.split('').map(x=>x+x).join(''):c+'ff';
+      ctx.shadowColor=`rgba(${parseInt(hex.slice(0,2),16)||0},${parseInt(hex.slice(2,4),16)||0},${parseInt(hex.slice(4,6),16)||0},${(t.shadowOpacity/100*(parseInt(hex.slice(6,8),16)||255)/255).toFixed(2)})`;
+      ctx.shadowOffsetX=unit*t.shadowX; ctx.shadowOffsetY=unit*t.shadowY; ctx.shadowBlur=unit*t.shadowBlur;
+    }
+    ctx.fillStyle=t.color;
+    if(t.stroke){ctx.strokeStyle=t.strokeColor;ctx.lineWidth=Math.max(.1,unit*t.strokeWidth);ctx.lineJoin='round';}
+    const paint=(glyph:string,x:number,y:number)=>{
+      if(t.stroke){const saved=ctx.shadowColor;ctx.shadowColor='transparent';ctx.strokeText(glyph,x,y);ctx.shadowColor=saved;}
+      ctx.fillText(glyph,x,y);
+    };
+    if(vertical){
+      ctx.textAlign='center';
+      lines.map(line=>Array.from(line)).forEach((chars,col)=>{
+        const colH=(chars.length-1)*(fontPx+spacing)+fontPx;
+        const startY=t.align==='left'?-blockH/2:t.align==='right'?blockH/2-colH:-colH/2;
+        const x=blockW/2-(col+0.5)*lineHeight;
+        chars.forEach((ch,i)=>paint(ch,x,startY+fontPx/2+i*(fontPx+spacing)));
+      });
+    }else{
+      ctx.textAlign=t.align;
+      const anchor=t.align==='left'?-blockW/2:t.align==='right'?blockW/2:0;
+      lines.forEach((line,i)=>{
+        const y=-blockH/2+lineHeight*(i+0.5);
+        if(spacing && 'letterSpacing' in ctx) (ctx as CanvasRenderingContext2D & {letterSpacing:string}).letterSpacing=`${spacing.toFixed(2)}px`;
+        paint(line,anchor,y);
+      });
+    }
     ctx.restore();
   }
 }
 
 type Session = {
   recorder:MediaRecorder; stream:MediaStream; context:CanvasRenderingContext2D; duration:number;
-  start:number|null; startupTimeout:number; complete:boolean; frame:number; name:string;
+  start:number|null; startupTimeout:number; complete:boolean; frame:number; name:string; speed:number;
 };
 export function useAnimationRecording() {
   const [frame,setFrame]=useState<number|null>(null);
@@ -46,7 +99,7 @@ export function useAnimationRecording() {
     document.addEventListener('visibilitychange',hidden);
     return ()=>{mounted.current=false;document.removeEventListener('visibilitychange',hidden);finish(false);};
   },[]);
-  function start(a:Animation,name:string) {
+  function start(a:Animation,name:string,speed:number) {
     if(session.current)return false;
     let stream:MediaStream|undefined;
     try {
@@ -58,7 +111,7 @@ export function useAnimationRecording() {
       stream=canvas.captureStream(FPS);
       const mimeType=['video/mp4;codecs=avc1.42E028','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));
       const recorder=new MediaRecorder(stream,{...(mimeType?{mimeType}:{}),videoBitsPerSecond:14_000_000});
-      const current:Session={recorder,stream,context,duration:a.duration,start:null,startupTimeout:0,frame:0,complete:false,name};
+      const current:Session={recorder,stream,context,duration:a.duration,start:null,startupTimeout:0,frame:0,complete:false,name,speed};
       const chunks:Blob[]=[];
       recorder.ondataavailable=ev=>{if(ev.data.size)chunks.push(ev.data);};
       recorder.onstop=()=>{
@@ -95,9 +148,10 @@ export function useAnimationRecording() {
         current.start = now;
         return;
       }
-      const elapsed=Math.floor((now-current.start)*FPS/1000);
-      if(at===current.duration && elapsed>at){finish(true);return;}
-      const next=Math.min(current.duration,elapsed);
+      const elapsed = now - current.start;
+      const endMs = current.duration * 1000 / (FPS * current.speed);
+      if (at === current.duration && elapsed >= endMs + 1000 / FPS) { finish(true); return; }
+      const next = Math.min(current.duration, elapsedFrames(elapsed, current.speed));
       if(next!==at){current.frame=next;setFrame(next);}
     } catch(err){finish(false);setError(err instanceof Error?err.message:'画布录制失败');}
   }

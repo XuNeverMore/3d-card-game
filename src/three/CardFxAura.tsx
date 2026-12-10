@@ -8,7 +8,8 @@ import { useContext, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CardEffectTime, FrameBusContext } from './bus';
-import { BURN_AWAY_ID, DEVOUR_ID, isFlameFx, type ExitFxId, type FlameFxId, type CardFxId } from '../fx/catalog';
+import { ARC_LIGHT_ID, BURN_AWAY_ID, DEVOUR_ID, isFlameFx, type ExitFxId, type FlameFxId, type CardFxId } from '../fx/catalog';
+import { numParam, type FxParamValues } from '../fx/params';
 import { AuraFlames } from './AuraFlames';
 import { CARD_WORLD_H, CARD_WORLD_W, CARD_THICKNESS } from '../core/cardMetrics';
 
@@ -17,7 +18,7 @@ const HALF_W = CARD_WORLD_W / 2;
 const HALF_H = CARD_WORLD_H / 2;
 
 type FxLook = { colors: [string, string]; spread: number; speed: number; size: [number, number] };
-type AuraFxId = Exclude<CardFxId, typeof BURN_AWAY_ID | typeof DEVOUR_ID | ExitFxId>;
+type AuraFxId = Exclude<CardFxId, typeof BURN_AWAY_ID | typeof DEVOUR_ID | typeof ARC_LIGHT_ID | ExitFxId>;
 type ParticleFxId = Exclude<AuraFxId, FlameFxId>;
 const LOOKS: Record<ParticleFxId, FxLook> = {
   'focus-detail': { colors: ['#ffe4a0', '#fff7d9'], spread: 0.22, speed: 0.42, size: [2.2, 4.4] },
@@ -48,25 +49,32 @@ function random(seed: number) {
   };
 }
 
-export function CardFxAura({ effect, paused = false, opacity = 1 }: { effect: AuraFxId; paused?: boolean; opacity?: number }) {
+export function CardFxAura({ effect, paused = false, opacity = 1, params }: {
+  effect: AuraFxId; paused?: boolean; opacity?: number; params?: FxParamValues;
+}) {
   if (isFlameFx(effect)) {
-    return <AuraFlames paused={paused} opacity={opacity} effect={effect} />;
+    return <AuraFlames paused={paused} opacity={opacity} effect={effect} params={params} />;
   }
-  return <ParticleAura effect={effect} paused={paused} opacity={opacity} />;
+  return <ParticleAura effect={effect} paused={paused} opacity={opacity} params={params} />;
 }
 
-function ParticleAura({ effect, paused, opacity }: { effect: ParticleFxId; paused: boolean; opacity: number }) {
+function ParticleAura({ effect, paused, opacity, params }: {
+  effect: ParticleFxId; paused: boolean; opacity: number; params?: FxParamValues;
+}) {
   const frameBus = useContext(FrameBusContext);
   const time = useContext(CardEffectTime);
   const elapsed = useRef(0);
   const height = useThree((state) => state.size.height);
   const dpr = useThree((state) => state.viewport.dpr);
   const look = LOOKS[effect];
+  const speed = numParam(params, 'speed', 1);
+  const sizeMul = numParam(params, 'size', 1);
+  const count = Math.max(40, Math.round(COUNT * numParam(params, 'density', 1)));
   const seeds = useMemo<ParticleSeed[]>(() => {
     const rand = random(effect.split('').reduce((n, ch) => n + ch.charCodeAt(0), 0x65a3));
     const c0 = new THREE.Color(look.colors[0]);
     const c1 = new THREE.Color(look.colors[1]);
-    return Array.from({ length: COUNT }, () => ({
+    return Array.from({ length: count }, () => ({
       side: Math.floor(rand() * 4),
       along: 0.06 + rand() * 0.88,
       phase: rand(),
@@ -77,14 +85,14 @@ function ParticleAura({ effect, paused, opacity }: { effect: ParticleFxId; pause
       size: look.size[0] + rand() * (look.size[1] - look.size[0]),
       alpha: 0.42 + rand() * 0.58,
     }));
-  }, [effect, look]);
+  }, [effect, look, count]);
 
   const geometry = useMemo(() => {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(COUNT * 3), 3));
-    g.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(COUNT), 1));
-    g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(COUNT), 1));
-    g.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(COUNT * 3), 3));
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    g.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(count), 1));
+    g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(count), 1));
+    g.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
     const sizes = g.getAttribute('aSize') as THREE.BufferAttribute;
     const colors = g.getAttribute('aColor') as THREE.BufferAttribute;
     seeds.forEach((seed, i) => {
@@ -97,13 +105,14 @@ function ParticleAura({ effect, paused, opacity }: { effect: ParticleFxId; pause
   }, [seeds]);
 
   const material = useMemo(() => new THREE.ShaderMaterial({
-    uniforms: { pointScale: { value: 1 } },
+    uniforms: { pointScale: { value: 1 }, uSizeMul: { value: 1 } },
     transparent: true,
     depthTest: false,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     vertexShader: `
       uniform float pointScale;
+      uniform float uSizeMul;
       attribute float aAlpha;
       attribute float aSize;
       attribute vec3 aColor;
@@ -115,7 +124,7 @@ function ParticleAura({ effect, paused, opacity }: { effect: ParticleFxId; pause
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         float objectScale = length(modelViewMatrix[0].xyz);
-        gl_PointSize = aSize * objectScale * pointScale * projectionMatrix[1][1] / max(0.001, -mv.z);
+        gl_PointSize = aSize * uSizeMul * objectScale * pointScale * projectionMatrix[1][1] / (isOrthographic ? 1.0 : max(0.001, -mv.z));
       }
     `,
     fragmentShader: `
@@ -133,12 +142,13 @@ function ParticleAura({ effect, paused, opacity }: { effect: ParticleFxId; pause
     // 粒径以 256 单位高的卡面为基准，转换为透视投影后的实际像素。
     material.uniforms.pointScale.value = (CARD_WORLD_H / 256) * height * dpr / 2;
   }, [material, height, dpr]);
+  useEffect(() => { material.uniforms.uSizeMul.value = sizeMul; }, [material, sizeMul]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => material.dispose(), [material]);
 
   useFrame((_, dt) => {
-    if (time !== undefined) elapsed.current = time;
-    else if (!paused) elapsed.current += frameBus.delta ?? dt;
+    if (time !== undefined) elapsed.current = time * speed;
+    else if (!paused) elapsed.current += (frameBus.delta ?? dt) * speed;
     const positions = geometry.getAttribute('position') as THREE.BufferAttribute;
     const alphas = geometry.getAttribute('aAlpha') as THREE.BufferAttribute;
     const t = elapsed.current;

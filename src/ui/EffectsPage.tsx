@@ -9,7 +9,9 @@ import { localDemo } from '../core/demo';
 import { BrandHome } from './BrandHome';
 import { CardTransformFields, type CardTransform } from '../simulator/CardTransformFields';
 import { EffectPreview } from '../fx/EffectPreview';
-import { FX_CATALOG, FX_GROUP_META, findFx, isCardFx, type FxGroup, type FxId } from '../fx/catalog';
+import { FX_CATALOG, FX_GROUP_META, findFx, isCardFx, type CardFxId, type FxGroup, type FxId } from '../fx/catalog';
+import { colorParam, formatFxParam, resolveFxParams, fxParamSpecs, type FxParamValues } from '../fx/params';
+import { clearFxDefault, fxDefaults, setFxDefault, useFxDefaults } from '../fx/fxDefaults';
 
 type Filter = 'all' | FxGroup;
 const FILTERS: Filter[] = ['all', 'card', 'weather', 'battle', 'ambient'];
@@ -24,6 +26,12 @@ export function EffectsPage() {
   const [paused, setPaused] = useState(false);
   const [replayKey, setReplayKey] = useState(0);
   const [copied, setCopied] = useState(false);
+  // 参数默认值存在 localStorage：这里订阅，保存/恢复后控件与预览同步刷新
+  const savedDefaults = useFxDefaults();
+  const [params, setParams] = useState<FxParamValues>(
+    () => resolveFxParams(FX_CATALOG[0].id as CardFxId, undefined, fxDefaults()),
+  );
+  const [defaultsSaved, setDefaultsSaved] = useState(false);
   // 预览卡优先用内置样例里的真实卡；服务端不可用时退回本地兜底样例
   const [cards, setCards] = useState<Card[]>(() => localDemo().deck.cards as Card[]);
   const [cardId, setCardId] = useState('caocao');
@@ -36,6 +44,7 @@ export function EffectsPage() {
   }, []);
 
   const meta = findFx(selected) ?? FX_CATALOG[0];
+  const specs = useMemo(() => (isCardFx(selected) ? fxParamSpecs(selected) : []), [selected]);
   const card = cards.find((c) => c.id === cardId) ?? cards[0];
   const list = useMemo(() => FX_CATALOG.filter((fx) => {
     if (filter !== 'all' && fx.group !== filter) return false;
@@ -49,6 +58,25 @@ export function EffectsPage() {
     setPaused(false);
     setReplayKey((k) => k + 1);
     setCopied(false);
+    setDefaultsSaved(false);
+    // 切到另一个特效时，参数回到「已保存的默认值 → 参数表默认值」
+    setParams(resolveFxParams(isCardFx(id) ? id : undefined, undefined, savedDefaults));
+  };
+  const setParam = (key: string, value: number | string) => {
+    setParams((previous) => ({ ...previous, [key]: value }));
+    setDefaultsSaved(false);
+  };
+  const saveDefaults = () => {
+    if (!isCardFx(meta.id)) return;
+    setFxDefault(meta.id, params);
+    setDefaultsSaved(true);
+    window.setTimeout(() => setDefaultsSaved(false), 1600);
+  };
+  const resetDefaults = () => {
+    if (!isCardFx(meta.id)) return;
+    clearFxDefault(meta.id);
+    setParams(resolveFxParams(meta.id, undefined, fxDefaults()));
+    setDefaultsSaved(false);
   };
   const copyUsage = () => {
     void navigator.clipboard?.writeText(meta.usage).then(() => {
@@ -105,7 +133,6 @@ export function EffectsPage() {
                 {items.map((fx) => (
                   <button key={fx.id} className={`fx-item ${selected === fx.id ? 'active' : ''}`} onClick={() => choose(fx.id)}>
                     <span className="fx-item-label">{fx.label}</span>
-                    <span className="fx-item-hint">{fx.hint}</span>
                   </button>
                 ))}
               </div>
@@ -116,9 +143,13 @@ export function EffectsPage() {
 
         <section className="fx-detail">
           <div className="fx-detail-head">
-            <div>
+            <div className="fx-detail-title-block">
               <div className="fx-detail-kicker">{FX_GROUP_META[meta.group].label}</div>
-              <h2>{meta.label}</h2>
+              {/* 说明从左侧列表搬到标题右边：列表只留名字，扫一眼就知道这个特效长什么样 */}
+              <div className="fx-detail-title">
+                <h2>{meta.label}</h2>
+                {meta.hint && <p className="fx-detail-hint">{meta.hint}</p>}
+              </div>
             </div>
             <div className="fx-detail-actions">
               <button className="btn small" onClick={() => setPaused((p) => !p)}>{paused ? '继续' : '暂停'}</button>
@@ -126,8 +157,47 @@ export function EffectsPage() {
             </div>
           </div>
 
-          <div className="fx-stage">
-            <EffectPreview id={meta.id} card={card} transform={transform} strength={strength} paused={paused} replayKey={replayKey} />
+          {/* 预览与参数面板左右并排：左画框、右参数；无参数的特效自动单列 */}
+          <div className={`fx-split${specs.length > 0 ? '' : ' fx-split-solo'}`}>
+            <div className="fx-stage">
+              <EffectPreview id={meta.id} card={card} transform={transform} strength={strength} paused={paused}
+                replayKey={replayKey} params={isCardFx(meta.id) ? params : undefined} />
+            </div>
+
+            {specs.length > 0 && (
+              <div className="fx-params">
+                <div className="fx-params-head">
+                  <span>特效参数</span>
+                  <div className="fx-params-actions">
+                    <button className="btn small" onClick={saveDefaults}>{defaultsSaved ? '已设为默认' : '设为默认'}</button>
+                    <button className="btn small ghost" onClick={resetDefaults}>恢复默认</button>
+                  </div>
+                </div>
+                {specs.map((spec) => spec.kind === 'color' ? (
+                  <label key={spec.key} className="fx-param fx-param-color">
+                    <span className="fx-param-label">{spec.label}</span>
+                    <input type="color" aria-label={spec.label}
+                      value={colorParam(params, spec.key, spec.default)}
+                      onChange={(e) => setParam(spec.key, e.target.value)} />
+                    <input className="fx-param-hex" aria-label={`${spec.label}色值`}
+                      value={String(params[spec.key] ?? spec.default)}
+                      onChange={(e) => setParam(spec.key, e.target.value)} />
+                  </label>
+                ) : (
+                  <label key={spec.key} className="fx-param">
+                    <span className="fx-param-label">{spec.label}</span>
+                    <input type="range" aria-label={spec.label}
+                      min={spec.min} max={spec.max} step={spec.step}
+                      value={Number(params[spec.key] ?? spec.default)}
+                      onChange={(e) => setParam(spec.key, Number(e.target.value))} />
+                    <b className="fx-param-value">{formatFxParam(spec, params[spec.key])}</b>
+                  </label>
+                ))}
+                <p className="fx-params-note">
+                  滑块区间即允许范围，超出会被收敛。「设为默认」后，之后挂上该特效的卡牌（含模拟器）默认使用这套数值。
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="fx-controls">

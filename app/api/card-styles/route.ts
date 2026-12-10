@@ -3,7 +3,7 @@ import { store } from '../../../lib/store.mjs';
 import {
   DEFAULT_NAME_SEAL_INSET, MAX_NAME_SEAL_INSET,
   DEFAULT_NAME_SEAL_PAD_X, DEFAULT_NAME_SEAL_PAD_Y, MIN_NAME_SEAL_PAD, MAX_NAME_SEAL_PAD,
-  isBackPresetId, isHexColor, type FactionDiskColors,
+  normalizeNameSealText, isBackPresetId, isHexColor, type FactionDiskColors,
 } from '../../../src/core/schema';
 
 /** 盘色覆盖表：键限制为短势力名，值必须是 #rgb / #rrggbb；整张表最多 40 项 */
@@ -55,6 +55,7 @@ export async function POST(req: Request) {
     insetY: clampInset(seal.insetY, DEFAULT_NAME_SEAL_INSET),
     padX: clampPad(seal.padX, DEFAULT_NAME_SEAL_PAD_X),
     padY: clampPad(seal.padY, DEFAULT_NAME_SEAL_PAD_Y),
+    text: normalizeNameSealText(seal.text),
   } : undefined;
   const record = store.saveStyle({
     id: body.id,

@@ -17,6 +17,8 @@ it.each([
   ['被遗忘', '墨散', 'ink-fade'], ['老将临终', '灯尽', 'lamp-out'],
   ['王朝落幕', '潮退', 'ebbing-tide'], ['将星陨落', '星陨', 'falling-star'],
   ['同盟破裂', '断弦', 'snapped-strings'],
+  ['碎裂', '碎裂', 'shatter'],
+  ['斩断', '斩断', 'blade-cut'],
 ])('按「%s」查找退场特效，能查看说明并在模拟器中预览', (query, label, id) => {
   render(createElement(EffectsPage));
   fireEvent.change(screen.getByPlaceholderText('搜索特效名称 / 关键词'), { target: { value: query } });
@@ -36,7 +38,8 @@ it('在同一模拟器卡牌实例上调整位姿，重播与切换特效时保�
   fireEvent.click(screen.getByRole('button', { name: '暂停' }));
   fireEvent.change(screen.getByLabelText('卡牌大小'), { target: { value: '125' } });
   fireEvent.change(screen.getByLabelText('X 位置'), { target: { value: '1.5' } });
-  fireEvent.change(screen.getByLabelText('旋转 Z (°)'), { target: { value: '90' } });
+  fireEvent.change(screen.getByRole('slider', {name:'旋转 Z (°)滑动调整'}), { target: { value: '90' } });
+  expect((screen.getByLabelText('旋转 Z (°)') as HTMLInputElement).value).toBe('90');
   fireEvent.change(screen.getByLabelText('不透明度'), { target: { value: '0.5' } });
   const pose = { id: instanceId, s: 1.25, x: 1.5, rz: Math.PI / 2, o: 0.5 };
   expect(stage().state.cards[0]).toMatchObject(pose);

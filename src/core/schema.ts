@@ -285,16 +285,117 @@ export interface CardDecoration {
   offsetY?: number;
 }
 
-/** 姓名印章位置与内边距：全部以卡宽比例表示 */
+/**
+ * 姓名印章的印文样式：复用 /text-editor「文本」页的全部文字属性，但不含文案、
+ * 位置与动画。尺寸类字段沿用文字编辑器的口径 —— 卡面短边（=卡宽）的百分比。
+ *
+ * 内边距 padX/padY 只决定印文到印章边框的留白，不参与字号与字距计算。
+ */
+export interface NameSealText {
+  fontId: string;
+  fontFamily: string;
+  fontVariant: 'normal' | 'italic';
+  color: string;
+  /** 字号：卡面短边 1–100% */
+  size: number;
+  weight: number;
+  direction: 'horizontal' | 'vertical';
+  align: 'left' | 'center' | 'right';
+  /** 字间距：卡面短边百分比；竖排时加到纵向步进上 */
+  letterSpacing: number;
+  stroke: boolean;
+  strokeColor: string;
+  strokeWidth: number;
+  shadow: boolean;
+  shadowColor: string;
+  shadowOpacity: number;
+  shadowX: number;
+  shadowY: number;
+  shadowBlur: number;
+  textBg: boolean;
+  textBgColor: string;
+  textBgPadding: number;
+  textBgRadius: number;
+}
+
+/** 姓名印章位置、内边距与印文样式：位置量全部以卡宽比例表示 */
 export interface NameSealPlacement {
   /** 印章右缘距内金线右边的距离（0=贴内金线，越大越往左），可在卡面内容区内任意取值 */
   insetX: number;
   /** 印章上缘距内金线上边的距离（0=贴内金线，越大越往下）；以卡宽为单位，故可超过 1 */
   insetY: number;
-  /** 印文到印章左右边框的内边距；越大字越小 */
+  /** 印文到印章左右边框的内边距；只改变印章宽度，不影响字号与字距 */
   padX: number;
-  /** 印文到印章上下边框的内边距；越大印章越高 */
+  /** 印文到印章上下边框的内边距；只改变印章高度，不影响字号与字距 */
   padY: number;
+  /** 印文样式；旧样式缺字段时按 DEFAULT_NAME_SEAL_TEXT 渲染 */
+  text?: NameSealText;
+}
+
+/** 保持旧卡面观感的印文默认值：竖排朱印、米金字、轻阴影 */
+export const DEFAULT_NAME_SEAL_TEXT: NameSealText = {
+  fontId: 'noto-serif-sc',
+  fontFamily: 'Noto Serif SC',
+  fontVariant: 'normal',
+  color: '#f7e6cf',
+  size: 7.1,
+  weight: 700,
+  direction: 'vertical',
+  align: 'left',
+  letterSpacing: 0,
+  stroke: false,
+  strokeColor: '#0b0d13',
+  strokeWidth: 0.6,
+  shadow: true,
+  shadowColor: '#000000',
+  shadowOpacity: 65,
+  shadowX: 0,
+  shadowY: 0,
+  shadowBlur: 0.8,
+  textBg: false,
+  textBgColor: '#7c6cff',
+  textBgPadding: 1.5,
+  textBgRadius: 1,
+};
+
+const clampTextNum = (v: unknown, lo: number, hi: number, fallback: number) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
+
+const safeTextColor = (v: unknown, fallback: string) =>
+  typeof v === 'string' && v.length <= 40 && /^(#|rgba?\()/i.test(v.trim()) ? v.trim() : fallback;
+
+/** 规范化印文配置：新旧样式、API 输入、渲染链路共用同一套兜底值 */
+export function normalizeNameSealText(input?: Partial<NameSealText> | null): NameSealText {
+  if (!input || typeof input !== 'object') return { ...DEFAULT_NAME_SEAL_TEXT };
+  const raw = input as Record<string, unknown>;
+  const d = DEFAULT_NAME_SEAL_TEXT;
+  const enumOf = <T extends string>(key: string, allowed: readonly T[], fallback: T): T =>
+    typeof raw[key] === 'string' && (allowed as readonly string[]).includes(raw[key] as string)
+      ? raw[key] as T : fallback;
+  return {
+    fontId: typeof raw.fontId === 'string' && raw.fontId.length <= 60 ? raw.fontId : d.fontId,
+    fontFamily: typeof raw.fontFamily === 'string' && raw.fontFamily.length <= 80 ? raw.fontFamily : d.fontFamily,
+    fontVariant: enumOf('fontVariant', ['normal', 'italic'] as const, d.fontVariant),
+    color: safeTextColor(raw.color, d.color),
+    size: clampTextNum(raw.size, 1, 100, d.size),
+    weight: clampTextNum(raw.weight, 100, 900, d.weight),
+    direction: enumOf('direction', ['horizontal', 'vertical'] as const, d.direction),
+    align: enumOf('align', ['left', 'center', 'right'] as const, d.align),
+    letterSpacing: clampTextNum(raw.letterSpacing, -5, 20, d.letterSpacing),
+    stroke: typeof raw.stroke === 'boolean' ? raw.stroke : d.stroke,
+    strokeColor: safeTextColor(raw.strokeColor, d.strokeColor),
+    strokeWidth: clampTextNum(raw.strokeWidth, 0, 4, d.strokeWidth),
+    shadow: typeof raw.shadow === 'boolean' ? raw.shadow : d.shadow,
+    shadowColor: safeTextColor(raw.shadowColor, d.shadowColor),
+    shadowOpacity: clampTextNum(raw.shadowOpacity, 0, 100, d.shadowOpacity),
+    shadowX: clampTextNum(raw.shadowX, -10, 10, d.shadowX),
+    shadowY: clampTextNum(raw.shadowY, -10, 10, d.shadowY),
+    shadowBlur: clampTextNum(raw.shadowBlur, 0, 12, d.shadowBlur),
+    textBg: typeof raw.textBg === 'boolean' ? raw.textBg : d.textBg,
+    textBgColor: safeTextColor(raw.textBgColor, d.textBgColor),
+    textBgPadding: clampTextNum(raw.textBgPadding, 0, 8, d.textBgPadding),
+    textBgRadius: clampTextNum(raw.textBgRadius, 0, 8, d.textBgRadius),
+  };
 }
 
 /* --------------------------------- 卡背 --------------------------------- */
@@ -494,6 +595,20 @@ export function resolveBackFace(style?: CardStyle | null):
   if (hasImage) return { mode: 'image', url: style.back! };
   if (hasPreset) return { mode: 'preset', preset: style.backPreset! };
   return { mode: 'default' };
+}
+
+/**
+ * 卡面只从「卡面样式」读取与渲染（项目规范）：
+ * 每张卡的 `styleId` 必须指向 `styles` 里的一条 CardStyle，边框 / 装饰物 / 姓名印章位置全部由它提供。
+ * 卡上没有引用（旧数据、脚本直写 JSON、AI 生成的牌组）时，一律落到这套默认样式，
+ * 而不是绕过样式走一套硬编码的兜底参数 —— 否则同一张卡会在不同入口长出不同的脸。
+ */
+export const DEFAULT_CARD_STYLE_NAME = '通用';
+
+/** 从样式表里挑默认样式：「通用」优先，没有就取第一条；样式表为空才返回 undefined */
+export function pickDefaultCardStyleId(styles?: { id: string; name?: string }[] | null): string | undefined {
+  if (!styles?.length) return undefined;
+  return (styles.find((s) => s.name === DEFAULT_CARD_STYLE_NAME) ?? styles[0]).id;
 }
 
 export const DEFAULT_DECORATION_SCALE = 0.42;

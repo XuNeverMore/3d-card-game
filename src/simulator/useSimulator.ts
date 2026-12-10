@@ -10,12 +10,24 @@ import { emptyAnimation, normalizeAnimation } from './animation';
 import type { Card } from '../core/schema';
 import type {
   SimulatorState, SimulatorAction, SimCard, SimText, SimEffect,
-  SimStageEnv, SimCamera,
+  SimStageEnv, SimCamera, SimImageLayer,
 } from './types';
-import { DEFAULT_SIM_STATE } from './types';
+import { DEFAULT_SIM_STATE, DEFAULT_SIM_TEXT } from './types';
 
 let nextId = 0;
 function id() { return `sim-${Date.now().toString(36)}-${(++nextId).toString(36)}`; }
+
+/** 旧存档文字迁移：x/y 从 0..1 改到 0..100，字号从 px 改到短边百分比，并补齐新字段 */
+function migrateTexts(texts: SimText[]): SimText[] {
+  return texts.map((t) => ({
+    ...DEFAULT_SIM_TEXT, ...t,
+    x: t.x <= 1 ? t.x * 100 : t.x,
+    y: t.y <= 1 ? t.y * 100 : t.y,
+    size: t.size ?? (typeof t.fontSize === 'number' ? t.fontSize / 10.8 : DEFAULT_SIM_TEXT.size),
+    anim: t.anim ?? DEFAULT_SIM_TEXT.anim,
+    hold: t.hold ?? DEFAULT_SIM_TEXT.hold,
+  }));
+}
 
 function newCard(card: Card, overrides?: Partial<Omit<SimCard, 'id' | 'card'>>): SimCard {
   return {
@@ -48,6 +60,12 @@ function reduceScene(state: SimulatorState, action: SimulatorAction): SimulatorS
         cards: state.cards.filter((c) => c.id !== action.id),
         selectedCardId: state.selectedCardId === action.id ? null : state.selectedCardId,
       };
+    case 'SET_LAYER':
+      return { ...state, layers: state.layers?.map(layer => layer.id === action.id ? { ...layer, ...action.patch } : layer) };
+    case 'ADD_LAYER':
+      return { ...state, layers: [...(state.layers ?? []), action.layer] };
+    case 'REMOVE_LAYER':
+      return { ...state, layers: state.layers?.filter(layer => layer.id !== action.id) };
     case 'SET_CARD':
       return {
         ...state,
@@ -59,6 +77,18 @@ function reduceScene(state: SimulatorState, action: SimulatorAction): SimulatorS
         cards: state.cards.map((c) => ({ ...c, selected: c.id === action.id })),
         selectedCardId: action.id,
       };
+    /** 多选（2D 正交排版用）：一次点亮若干张卡，selectedCardId 保留为其中一张做面板锚点 */
+    case 'SELECT_CARDS': {
+      const set = new Set(action.ids);
+      const anchor = state.selectedCardId && set.has(state.selectedCardId)
+        ? state.selectedCardId
+        : action.ids[0] ?? null;
+      return {
+        ...state,
+        cards: state.cards.map((c) => ({ ...c, selected: set.has(c.id) })),
+        selectedCardId: anchor,
+      };
+    }
     /* ---------- 菜单卡牌库 ---------- */
     case 'ADD_TO_LIBRARY':
       return {
@@ -89,8 +119,16 @@ function reduceScene(state: SimulatorState, action: SimulatorAction): SimulatorS
       };
     case 'SET_SCALE_PRESET':
       return { ...state, scalePreset: action.value };
-    case 'LOAD_STATE':
-      return { ...action.state, animation: normalizeAnimation(action.state) };
+    case 'LOAD_STATE': {
+      const loaded = { ...action.state, env:{...DEFAULT_SIM_STATE.env, ...action.state.env}, texts: migrateTexts(action.state.texts ?? []) };
+      // 多选不跨会话：载入存档后只保留 selectedCardId 那一张的选中态，避免一进来就是批量面板
+      const anchor = loaded.selectedCardId ?? null;
+      return {
+        ...loaded,
+        cards: loaded.cards.map((c) => ({ ...c, selected: anchor ? c.id === anchor : false })),
+        animation: normalizeAnimation(loaded),
+      };
+    }
     /* ---------- 环境/相机/文字/特效/播放 ---------- */
     case 'SET_ENV':
       return { ...state, env: { ...state.env, ...action.patch } };
@@ -138,6 +176,7 @@ export function useSimulator(initial?: Partial<SimulatorState>) {
   const [state, dispatch] = useReducer(simulatorReducer, {
     ...DEFAULT_SIM_STATE,
     ...initial,
+    env: {...DEFAULT_SIM_STATE.env, ...initial?.env},
   } as SimulatorState);
 
   /* ---------- 卡牌 ---------- */
@@ -152,6 +191,8 @@ export function useSimulator(initial?: Partial<SimulatorState>) {
     dispatch({ type: 'SET_CARD', id, patch });
   }, []);
   const selectCard = useCallback((id: string | null) => dispatch({ type: 'SELECT_CARD', id }), []);
+  /** 多选：传空数组等于取消所有选中 */
+  const selectCards = useCallback((ids: string[]) => dispatch({ type: 'SELECT_CARDS', ids }), []);
 
   /* ---------- 菜单卡牌库 ---------- */
   const addToLibrary = useCallback((card: Card) => {
@@ -195,14 +236,27 @@ export function useSimulator(initial?: Partial<SimulatorState>) {
 
   /* ---------- 文字 ---------- */
   const addText = useCallback((text: Omit<SimText, 'id'>) => {
-    dispatch({ type: 'ADD_TEXT', text: { ...text, id: id() } as SimText });
+    const instanceId = id();
+    dispatch({ type: 'ADD_TEXT', text: { ...text, id: instanceId } });
+    return instanceId;
   }, []);
   const removeText = useCallback((id: string) => dispatch({ type: 'REMOVE_TEXT', id }), []);
   const setText = useCallback((id: string, patch: Partial<SimText>) => dispatch({ type: 'SET_TEXT', id, patch }), []);
 
+  /* ---------- 图片图层（来自图片库） ---------- */
+  const addLayer = useCallback((layer: Omit<SimImageLayer, 'id'>) => {
+    const instanceId = id();
+    dispatch({ type: 'ADD_LAYER', layer: { ...layer, id: instanceId } });
+    return instanceId;
+  }, []);
+  const removeLayer = useCallback((layerId: string) => dispatch({ type: 'REMOVE_LAYER', id: layerId }), []);
+  const setLayer = useCallback((layerId: string, patch: Partial<SimImageLayer>) => dispatch({ type: 'SET_LAYER', id: layerId, patch }), []);
+
   /* ---------- 特效 ---------- */
   const addEffect = useCallback((effect: Omit<SimEffect, 'id'>) => {
-    dispatch({ type: 'ADD_EFFECT', effect: { ...effect, id: id() } as SimEffect });
+    const instanceId = id();
+    dispatch({ type: 'ADD_EFFECT', effect: { ...effect, id: instanceId } });
+    return instanceId;
   }, []);
   const removeEffect = useCallback((id: string) => dispatch({ type: 'REMOVE_EFFECT', id }), []);
   const setEffect = useCallback((id: string, patch: Partial<SimEffect>) => dispatch({ type: 'SET_EFFECT', id, patch }), []);
@@ -220,6 +274,7 @@ export function useSimulator(initial?: Partial<SimulatorState>) {
     removeCard,
     setCard,
     selectCard,
+    selectCards,
     // 菜单卡牌库
     addToLibrary,
     addManyToLibrary,
@@ -236,6 +291,10 @@ export function useSimulator(initial?: Partial<SimulatorState>) {
     addText,
     removeText,
     setText,
+    // 图片图层
+    addLayer,
+    removeLayer,
+    setLayer,
     // 特效
     addEffect,
     removeEffect,
