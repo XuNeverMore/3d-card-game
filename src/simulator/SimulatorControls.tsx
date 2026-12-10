@@ -5,7 +5,7 @@
  * 可独立替换或定制：只需提供同形状的 state/actions 即可。
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { Card } from '../core/schema';
 import type {
   SimulatorState, SimStageEnv, SimCamera, SimCard, SimText, SimEffect,
@@ -83,6 +83,7 @@ export function SimulatorControls({ state, onImportCard, onCardClick, onCardDoub
   } = rest;
 
   const [importing, setImporting] = useState(false);
+  const textureFileRef = useRef<HTMLInputElement>(null);
 
   const handleImportFile = useCallback(async (file: File) => {
     setImporting(true);
@@ -301,13 +302,46 @@ export function SimulatorControls({ state, onImportCard, onCardClick, onCardDoub
           {PALLETTES.map((pa) => chip(pa.id, pa.label, state.env.palette === pa.id, () => setEnv({ palette: pa.id })))}
         </div>
         <div className="sim-field">
-          <label>舞台贴图 URL</label>
+          <label>舞台贴图 URL / Data URI</label>
           <input
             type="text"
-            placeholder="https://example.com/stage-bg.jpg"
+            placeholder="https://example.com/stage-bg.jpg 或 data:image/png;base64,..."
             value={state.env.stageTexture ?? ''}
             onChange={(e) => setEnv({ stageTexture: e.target.value || undefined })}
           />
+        </div>
+        <div className="sim-field">
+          <label>本地图片</label>
+          <input
+            ref={textureFileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              const url = URL.createObjectURL(f);
+              setEnv({ stageTexture: url });
+              // 重置 input，以便同一文件可再次被选中
+              e.target.value = '';
+            }}
+          />
+          <button
+            className="btn small"
+            onClick={() => textureFileRef.current?.click()}
+            title="从本地选择一张图片作为舞台背景贴图"
+          >
+            选择本地图片
+          </button>
+          {state.env.stageTexture && (
+            <button
+              className="btn small danger"
+              onClick={() => setEnv({ stageTexture: undefined })}
+              title="清除舞台贴图"
+            >
+              清除
+            </button>
+          )}
         </div>
         <div className="sim-field">
           <label>贴图混合强度</label>
