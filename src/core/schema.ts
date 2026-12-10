@@ -56,9 +56,9 @@ export interface Card {
   caption?: string;
   /** 卡面装饰样式 ID（引用 CardStyle）；留空则用程序化边框 */
   styleId?: string;
-  /** 正面主视觉使用水墨插画（有 portrait 时 portrait 优先） */
+  /** 正面主视觉使用程序插画（有 portrait 时 portrait 优先） */
   frontInk?: InkArtConfig;
-  /** 卡背图案使用水墨插画（有样式卡背图时样式优先） */
+  /** 卡背图案使用程序插画（有样式卡背图时样式优先） */
   backInk?: InkArtConfig;
 }
 
@@ -99,7 +99,7 @@ export const TIME_META: Record<TimeOfDay, { label: string }> = {
 export const PALETTES = ['ink', 'ember', 'jade', 'gold', 'slate', 'violet'] as const;
 export type PaletteId = (typeof PALETTES)[number];
 
-/** 水墨插画配置：可 JSON 序列化，挂在卡片正反面或舞台背景上 */
+/** 程序插画配置：可 JSON 序列化，挂在卡片正反面或舞台背景上 */
 export interface InkArtConfig {
   series: string;
   variant: string;
@@ -154,7 +154,7 @@ export interface Stage {
   vignette?: number;
   /** 画幅比例：录制与导出的构图基准 */
   aspect?: AspectId;
-  /** 舞台背景使用水墨插画（全屏铺底，位于地形之下） */
+  /** 舞台背景使用程序插画（全屏铺底，位于地形之下） */
   backdropInk?: InkArtConfig;
 }
 
@@ -300,10 +300,10 @@ export interface NameSealPlacement {
 /* --------------------------------- 卡背 --------------------------------- */
 
 /**
- * 卡背预设：全部由代码绘制（src/cards/backArt.ts），不依赖外部素材。
- * 新增预设只需在这里加 id，并在 backArt 的绘制表里注册一张画法。
+ * 卡背的「代码预设」直接取自程序插画系列（src/cards/inkArt.ts），不依赖外部素材。
+ * polar-star-trails 已从卡背专属预设归类为程序插画的一支，旧数据 id 保持不变。
  */
-export const BACK_PRESETS = ['polar-star-trails'] as const;
+export const BACK_PRESETS = ['polar-star-trails', 'ink-wash', 'ink-battlefield'] as const;
 export type BackPresetId = (typeof BACK_PRESETS)[number];
 
 export const BACK_PRESET_META: Record<BackPresetId, { label: string; hint: string; animated: boolean }> = {
@@ -311,6 +311,16 @@ export const BACK_PRESET_META: Record<BackPresetId, { label: string; hint: strin
     label: '极地星轨',
     hint: '极地夜空长曝光：同心圆弧缓慢转动，星野环绕天极，雪原与极光压在底部',
     animated: true,
+  },
+  'ink-wash': {
+    label: '水墨山水',
+    hint: '远山、雾带、淡日与水波；程序化水墨，不占素材',
+    animated: false,
+  },
+  'ink-battlefield': {
+    label: '战后战场',
+    hint: '残阳、平原剑阵与战后余火；程序化水墨，不占素材',
+    animated: false,
   },
 };
 

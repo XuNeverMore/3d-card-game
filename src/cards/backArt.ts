@@ -4,7 +4,8 @@
  * 与 inkArt 一样只负责「往 ctx 上画」，不碰 DOM 与 Node 专有 API，
  * 所以浏览器（样式页预览 / 3D 卡背贴图）、服务端导出（lib/card-render.mjs）共用同一份代码。
  *
- * 目前只有一个预设：极地星轨 —— 极地夜空的长曝光延时摄影。
+ * 极地星轨已归类为程序插画（inkArt 的 INK_SERIES 一项），这里保留它的绘制实现与
+ * 势力盘叠加工具；卡背的其他代码预设也来自程序插画，绘制统一走 inkArt。
  * 画面结构：深蓝夜空 + 银河斜带 + 低空极光 + 环绕天极的同心情弧 + 雪原剪影，
  * phase 控制星轨绕天极缓慢转动的角度（素材导出时取 0）。
  */
@@ -438,14 +439,46 @@ function paintLand(
   ctx: Ctx, W: number, H: number, faction?: string | null, disk?: string | null,
 ) {
   paintSnowfield(ctx, W, H);
-  paintEmblem(ctx, W, H, faction, disk);
+  paintBackEmblem(ctx, W, H, faction, disk);
   paintBorder(ctx, W, H);
   paintVignette(ctx, W, H);
   paintGrain(ctx, W, H);
+}
+
+/** 程序插画作为卡背时叠的势力盘：星盘徽记 + 势力字（旧卡背绘制也复用它） */
+export function paintBackEmblem(
+  ctx: Ctx, W: number, H: number, faction?: string | null, disk?: string | null,
+) {
+  paintEmblem(ctx, W, H, faction, disk);
   // 字压在颗粒之上：白漆面本来就比纸背光滑，不该有纸纹
   if (faction && faction.trim()) {
     paintFaction(ctx, W, H, faction, deepenForWhite(diskRgbOf(faction, disk)));
   }
+}
+
+/** 极地星轨的「画」部分，不含势力盘：供程序插画系列注册后复用 */
+export function paintPolarArt(ctx: Ctx, W: number, H: number, phase = 0) {
+  const sky = cachedLayer(`polar:sky:${W}x${H}`, W, H, (c) => paintSky(c, W, H));
+  const land = cachedLayer(`polar:land:plain:${W}x${H}`, W, H, (c) => {
+    paintSnowfield(c, W, H);
+    paintBorder(c, W, H);
+    paintVignette(c, W, H);
+    paintGrain(c, W, H);
+  });
+  ctx.save();
+  roundRectPath(ctx, 0, 0, W, H, W * CARD_CORNER_RATIO);
+  ctx.clip();
+  if (sky) ctx.drawImage(sky, 0, 0);
+  else paintSky(ctx, W, H);
+  paintTrails(ctx, W, H, phase);
+  if (land) ctx.drawImage(land, 0, 0);
+  else {
+    paintSnowfield(ctx, W, H);
+    paintBorder(ctx, W, H);
+    paintVignette(ctx, W, H);
+    paintGrain(ctx, W, H);
+  }
+  ctx.restore();
 }
 
 function paintSnowfield(ctx: Ctx, W: number, H: number) {
@@ -755,7 +788,7 @@ interface BackPresetDef {
   ) => void;
 }
 
-const PRESETS: Record<BackPresetId, BackPresetDef> = {
+const PRESETS: Partial<Record<BackPresetId, BackPresetDef>> = {
   'polar-star-trails': {
     id: 'polar-star-trails',
     draw(ctx, W, H, phase, faction, disk) {

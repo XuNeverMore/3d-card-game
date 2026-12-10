@@ -1,6 +1,6 @@
 'use client';
 
-/** 水墨插画系列：选风格/配色 → 看动静态预览 → 应用到牌库正面、卡背、舞台背景 */
+/** 程序插画系列：选风格/配色 → 看动静态预览 → 应用到牌库正面、卡背、舞台背景 */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -79,7 +79,7 @@ export function InkPage() {
 
   const apply = async (target: Target, clear = false) => {
     if (busy) return;
-    const label = clear ? `清除「${TARGET_LABEL[target]}」上的水墨插画` : `把当前水墨插画应用到${TARGET_LABEL[target]}？`;
+    const label = clear ? `清除「${TARGET_LABEL[target]}」上的程序插画` : `把当前程序插画应用到${TARGET_LABEL[target]}？`;
     if (!confirm(`${label}。此操作会更新服务端牌库与项目快照。`)) return;
     setBusy(clear ? 'clear' : target);
     try {
@@ -99,7 +99,7 @@ export function InkPage() {
       <div className="modal-head">
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <BrandHome />
-          <h1 className="modal-title">水墨插画</h1>
+          <h1 className="modal-title">程序插画</h1>
           <span className="badge">程序化 · 可换配色 · 可流动</span>
         </div>
       </div>

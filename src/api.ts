@@ -93,7 +93,7 @@ export const api = {
   async deleteBackStyle(id: string) {
     return req<{ ok: boolean }>(`/api/back-styles/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
-  /* 水墨插画 */
+  /* 程序插画 */
   async applyInk(target: 'front' | 'back' | 'backdrop', config: unknown) {
     return req<{ decks: number; cards: number }>('/api/ink/apply', {
       method: 'POST', body: JSON.stringify({ target, config }),

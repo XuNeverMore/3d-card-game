@@ -41,7 +41,7 @@ describe('校验', () => {
     expect(res.project!.deck.stage.layout).toBe('arc');
   });
 
-  it('水墨插画配置在载入项目后仍然保留（不会被校验剥掉）', () => {
+  it('程序插画配置在载入项目后仍然保留（不会被校验剥掉）', () => {
     const data = fixture() as ReturnType<typeof fixture> & { deck: { stage: Record<string, unknown>; cards: Record<string, unknown>[] } };
     const ink = { series: 'ink-battlefield', variant: 'aftermath', palette: 'jade', customColor: '#7fb6a4', animated: true };
     data.deck.stage.aspect = '9:16';
@@ -359,7 +359,7 @@ describe('录制合成器（字幕 / 标题卡要真的进画面）', () => {
   });
 });
 
-describe('水墨插画主题', () => {
+describe('程序插画主题', () => {
   it('主题列表：水墨山水只留原版，另有战后战场', async () => {
     const { INK_SERIES } = await import('../src/cards/inkArt');
     expect(INK_SERIES.map((s) => s.id)).toEqual(['ink-wash', 'ink-battlefield']);

@@ -59,7 +59,7 @@ export interface CardArtOptions {
   image?: unknown | null;
   /** 图片装饰样式（正面框 + 右下角装饰物） */
   style?: CardStyleArt;
-  /** 水墨插画配置；没有 portrait 时用它当主视觉 */
+  /** 程序插画配置；没有 portrait 时用它当主视觉 */
   ink?: InkArtConfig | null;
   /** 动态水墨相位（秒） */
   phase?: number;
@@ -73,8 +73,8 @@ import {
   type BackPresetId,
   type InkArtConfig,
 } from '../core/schema';
-import { drawInkArt, DEFAULT_INK } from './inkArt';
-import { drawBackPreset } from './backArt';
+import { drawInkArt, DEFAULT_INK, INK_SERIES } from './inkArt';
+import { paintBackEmblem } from './backArt';
 
 export const CARD_RATIO = CARD_ASPECT;
 /** 纹理尺寸（卡面贴图） */
@@ -300,7 +300,7 @@ export function drawCard(
   const img = (image ?? opts.image) as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number; videoWidth?: number; videoHeight?: number } | null | undefined;
   const iw = Number(img?.videoWidth ?? img?.naturalWidth ?? img?.width ?? 0);
   const ih = Number(img?.videoHeight ?? img?.naturalHeight ?? img?.height ?? 0);
-  // 显式配置的水墨插画要盖过立绘 —— 用户在 /ink 里点了「应用到正面」就该看到它
+  // 显式配置的程序插画要盖过立绘 —— 用户在 /ink 里点了「应用到正面」就该看到它
   const explicitInk = opts.ink !== undefined ? opts.ink : (card.frontInk ?? null);
   if (img && iw > 0 && ih > 0 && !explicitInk) {
     // cover：图片铺满整张卡（这就是"主体是图片"）
@@ -678,7 +678,7 @@ export function drawInkScene(ctx: any, card: CardLike, color: string, rand: () =
 /* ------------------------------- 卡背 ------------------------------- */
 
 /**
- * 画卡背。优先级：水墨插画（显式应用）> 上传的卡背图 > 代码预设 > 程序化纹章。
+ * 画卡背。优先级：程序插画（显式应用）> 上传的卡背图 > 代码预设 > 程序化纹章。
  *
  * `backImage` 传入图片时直接铺满（素材按 2:3 生成）；`preset` 是样式里选的
  * 代码预设（见 cards/backArt.ts），phase 驱动它的动画（星轨转动）。
@@ -710,7 +710,25 @@ export function drawBack(
     ctx.restore();
     return;
   }
-  if (!ink && preset && drawBackPreset(ctx, W, H, preset, phase, faction, disk)) return;
+  if (!ink && preset) {
+    // 代码预设现在就是程序插画系列：画法统一走 drawInkArt，势力盘单独叠在上面
+    const series = INK_SERIES.find((s) => s.id === preset);
+    if (series) {
+      ctx.clearRect(0, 0, W, H);
+      ctx.save();
+      roundRect(ctx, 0, 0, W, H, W * CARD_CORNER_RATIO);
+      ctx.clip();
+      drawInkArt(ctx, {
+        series: preset,
+        variant: series.variants[0]?.id ?? '',
+        palette: 'ink',
+        animated: false,
+      }, { w: W, h: H, phase, seed: 97, frame: 'card' });
+      if (faction && faction.trim()) paintBackEmblem(ctx, W, H, faction, disk);
+      ctx.restore();
+      return;
+    }
+  }
   if (ink) {
     ctx.clearRect(0, 0, W, H);
     ctx.save();

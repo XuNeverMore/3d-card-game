@@ -11,7 +11,7 @@ import {
 import { slugify } from './canonical';
 
 const zStat = z.object({ label: z.string().max(16), value: z.string().max(24) });
-/** 水墨插画配置：必须声明进 schema，否则 parseProject 会把这些字段剥掉 */
+/** 程序插画配置：必须声明进 schema，否则 parseProject 会把这些字段剥掉 */
 const zInkArt = z.object({
   series: z.string().max(64),
   variant: z.string().max(64),

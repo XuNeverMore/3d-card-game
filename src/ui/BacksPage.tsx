@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import type { BackStyle } from '../core/schema';
+import type { BackStyle, InkArtConfig } from '../core/schema';
 import {
   BACK_PRESETS, BACK_PRESET_META,
   FACTION_SUGGESTIONS, MAX_FACTION_CHARS,
@@ -19,13 +19,13 @@ import {
 } from '../core/schema';
 import { api } from '../api';
 import { drawBack, TEX_W, TEX_H, cardSize } from '../cards/cardArt';
-import { paintBackPresetThumb } from '../cards/backArt';
+import { INK_SERIES, drawInkThumb } from '../cards/inkArt';
 import { BrandHome } from './BrandHome';
 import { toast, useToast } from './toast';
 
 const PREVIEW_W = 300;
 
-/** 卡背预设缩略图：代码现画一张静态小图 */
+/** 程序插画缩略图：卡背代码预设直接取自这里 */
 function PresetThumb({ preset, width = 132 }: { preset: string; width?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const height = Math.round((width * TEX_H) / TEX_W);
@@ -33,7 +33,15 @@ function PresetThumb({ preset, width = 132 }: { preset: string; width?: number }
     const cv = ref.current;
     const ctx = cv?.getContext('2d');
     if (!cv || !ctx) return;
-    paintBackPresetThumb(ctx, cv.width, cv.height, preset as never, 0.9);
+    const series = INK_SERIES.find((s) => s.id === preset);
+    if (!series) return;
+    const cfg: InkArtConfig = {
+      series: series.id,
+      variant: series.variants[0]?.id ?? '',
+      palette: 'ink',
+      animated: false,
+    };
+    drawInkThumb(ctx, cfg, cv.width, cv.height, 0.9);
   }, [preset]);
   return (
     <canvas
@@ -276,7 +284,7 @@ export function BacksPage() {
               <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>
                 {b.mode === 'image'
                   ? '上传的卡背图'
-                  : `预设 · ${BACK_PRESET_META[b.preset as keyof typeof BACK_PRESET_META]?.label ?? '—'}${b.faction ? '' : '（不刻字）'}`}
+                  : `插画 · ${BACK_PRESET_META[b.preset as keyof typeof BACK_PRESET_META]?.label ?? '—'}${b.faction ? '' : '（不刻字）'}`}
               </div>
             </button>
           ))}
@@ -372,7 +380,7 @@ export function BacksPage() {
                     <div className="field-label">卡背来源</div>
                     <div className="seg" style={{ width: 'fit-content' }}>
                       <button className={current.mode === 'preset' ? 'on' : ''} disabled={busy || !selected}
-                        onClick={() => patch({ mode: 'preset', preset: current.preset ?? BACK_PRESETS[0] })}>代码预设</button>
+                        onClick={() => patch({ mode: 'preset', preset: current.preset ?? BACK_PRESETS[0] })}>程序插画</button>
                       <button className={current.mode === 'image' ? 'on' : ''} disabled={busy || !selected}
                         onClick={() => patch({ mode: 'image' })}>上传图片</button>
                     </div>
@@ -393,18 +401,18 @@ export function BacksPage() {
                         )}
                       </div>
                       <div className="hint" style={{ marginTop: 8 }}>
-                        按 2:3 铺满整张卡（建议 1024×1536）。上传图会盖掉预设，切回预设不会丢图。
+                        按 2:3 铺满整张卡（建议 1024×1536）。上传图会盖掉程序插画，切回插画不会丢图。
                       </div>
                     </div>
                   ) : (
                     <div className="field">
-                      <div className="field-label">预设</div>
+                      <div className="field-label">程序插画</div>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(136px, 1fr))', gap: 10 }}>
-                        {BACK_PRESETS.map((id) => {
-                          const meta = BACK_PRESET_META[id];
-                          const on = current.mode === 'preset' && current.preset === id;
+                        {INK_SERIES.map((series) => {
+                          const meta = BACK_PRESET_META[series.id as keyof typeof BACK_PRESET_META];
+                          const on = current.mode === 'preset' && current.preset === series.id;
                           return (
-                            <button key={id} onClick={() => patch({ mode: 'preset', preset: id })} disabled={busy || !selected}
+                            <button key={series.id} onClick={() => patch({ mode: 'preset', preset: series.id as never })} disabled={busy || !selected}
                               style={{
                                 display: 'flex', flexDirection: 'column', gap: 6, padding: 8, borderRadius: 8,
                                 textAlign: 'left', cursor: 'pointer',
@@ -412,17 +420,17 @@ export function BacksPage() {
                                 background: on ? '#231c12' : 'var(--panel-2)',
                                 transition: 'border-color .12s, background .12s',
                               }}>
-                              <PresetThumb preset={id} />
+                              <PresetThumb preset={series.id} />
                               <span style={{ fontSize: 12, color: on ? 'var(--gold-bright)' : 'var(--text)' }}>
-                                {meta.label}{meta.animated ? ' · 动态' : ''}
+                                {series.name}{meta?.animated ? ' · 动态' : ''}
                               </span>
-                              <span style={{ fontSize: 10, color: 'var(--text-faint)', lineHeight: 1.45 }}>{meta.hint}</span>
+                              <span style={{ fontSize: 10, color: 'var(--text-faint)', lineHeight: 1.45 }}>{series.hint}</span>
                             </button>
                           );
                         })}
                       </div>
                       <div className="hint">
-                        预设全部由代码绘制，不占素材；预览里的星轨会绕天极缓慢转动，导出图片取其中一帧。
+                        程序插画全部由代码绘制，不占素材；极地星轨的星轨会绕天极缓慢转动，导出图片取其中一帧。
                       </div>
                     </div>
                   )}

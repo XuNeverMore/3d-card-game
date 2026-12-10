@@ -84,7 +84,7 @@ export function EffectsPage() {
         </div>
         <div className="spacer" />
         <Link className="btn small" href="/styles">卡面样式</Link>
-        <Link className="btn small" href="/ink">水墨插画</Link>
+        <Link className="btn small" href="/ink">程序插画</Link>
         <Link className="btn small" href="/library">前往牌库</Link>
       </div>
 

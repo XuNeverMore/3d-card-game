@@ -1,5 +1,5 @@
 /**
- * 水墨插画系列：可参数化的程序化水墨。
+ * 程序插画系列：可参数化的程序化水墨。
  *
  * 这里只负责「往 ctx 上画」，不碰 DOM 与 Node 专有 API，
  * 浏览器（卡面贴图 / 舞台背景 / /ink 预览）与服务端（PNG 导出）共用同一份代码。
@@ -9,6 +9,7 @@
  * 后续加主题：在 INK_SERIES 里注册一个带 draw 函数的条目即可。
  */
 import { PALETTES, type PaletteId, type InkArtConfig } from '../core/schema';
+import { paintPolarArt } from './backArt';
 
 export type { PaletteId, InkArtConfig };
 export { PALETTES };
@@ -497,6 +498,22 @@ export const INK_SERIES: InkSeries[] = [
       },
     ],
     draw: drawBattlefield,
+  },
+  {
+    // 原「卡背代码预设」极地星轨：现在属于程序插画，卡背和正反面都能选
+    id: 'polar-star-trails',
+    name: '极地星轨',
+    hint: '极地夜空长曝光：星轨绕天极缓慢转动，雪原与极光压在底部',
+    variants: [
+      {
+        id: 'default', name: '极地星轨', hint: '程序化长曝光星野，不含势力盘',
+        sun: [0.5, 0.42], sunR: 0, clouds: 0, waterY: 1,
+        mist: { y: 0, h: 0, alpha: 0 }, grain: 1, ridges: [],
+      },
+    ],
+    draw(ctx, _cfg, o) {
+      paintPolarArt(ctx, o.w, o.h, o.phase ?? 0);
+    },
   },
 ];
 
