@@ -24,6 +24,8 @@ const MAX_ANISO = 16;
 
 interface CardMeshProps {
   card: Card;
+  /** 舞台实例 ID；同一张牌库卡牌可多次放上舞台，每个实例必须独立匹配位姿 */
+  instanceId?: string;
   palette: PaletteId;
   hovered: boolean;
   selected: boolean;
@@ -35,7 +37,7 @@ interface CardMeshProps {
   focusPose: { x: number; y: number; z: number; rx: number; ry: number; s: number; glow: number } | null;
 }
 
-export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, onInfo, focusPose }: CardMeshProps) {
+export function CardMesh({ card, instanceId, palette, hovered, selected, onHover, onSelect, onInfo, focusPose }: CardMeshProps) {
   const group = useRef<THREE.Group>(null);
   // 讲解位姿也要插值，否则从时间轴切到讲解的瞬间卡片会瞬移
   const focused = useRef({ active: false, t: 0 });
@@ -185,7 +187,7 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
     const g = group.current;
     const st = frameBus.state;
     if (!g || !st) return;
-    const tracked = st.cards.find((c) => c.cardId === card.id);
+    const tracked = st.cards.find((c) => c.cardId === (instanceId ?? card.id));
     // 点 ⓘ 时这张卡可能还没出场（不在这几幕里）——那就按讲解位姿直接把它叫出来
     if (!tracked && !focusPose) {
       g.visible = false;
@@ -324,7 +326,7 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
 
   const handleOver = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
-    onHover(card.id);
+    onHover(instanceId ?? card.id);
     document.body.style.cursor = 'pointer';
   };
   const handleOut = () => {
@@ -344,12 +346,12 @@ export function CardMesh({ card, palette, hovered, selected, onHover, onSelect, 
         onClick={(e) => {
           e.stopPropagation();
           // 单击：选中并跳到这一幕
-          onSelect(card.id);
+          onSelect(instanceId ?? card.id);
         }}
         onDoubleClick={(e) => {
           e.stopPropagation();
           // 双击：进入讲解位（运镜到左半边 + 看简介）
-          onInfo(card.id);
+          onInfo(instanceId ?? card.id);
         }}
       />
       {/* 荧光边缘：贴图长宽比与卡面一致，四周各留一圈光带，所以平面按光带比例放大 */}
