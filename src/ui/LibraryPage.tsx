@@ -27,6 +27,7 @@ export function LibraryPage() {
   const setPanel = useStudio((s) => s.setPanel);
   const toasts = useToast((s) => s.items);
   const [viewing, setViewing] = useState<{ deckId: string; card: Card } | null>(null);
+  const [packingDeck, setPackingDeck] = useState<string | null>(null);
 
   const refresh = async () => {
     try {
@@ -97,6 +98,21 @@ export function LibraryPage() {
     downloadBlob(blob, `${project.deck.title || 'stagecraft'}.json`);
   };
 
+  // 下载牌组：卡面在服务端渲染并压成 zip，这里只负责拿走整个文件
+  const downloadDeck = async (deck: DeckRecord) => {
+    if (packingDeck) return;
+    setPackingDeck(deck.id);
+    try {
+      const blob = await api.exportDeckZip(deck.id);
+      downloadBlob(blob, `${deck.title || 'deck'}-卡牌.zip`);
+      toast(`牌组「${deck.title}」已打包下载`, 'ok');
+    } catch (err) {
+      toast(`下载失败：${(err as Error).message}`, 'error');
+    } finally {
+      setPackingDeck(null);
+    }
+  };
+
   return (
     <main className="library-page">
         <div className="modal-head">
@@ -150,6 +166,11 @@ export function LibraryPage() {
                       const blob = new Blob([JSON.stringify(selectedDeck, null, 2)], { type: 'application/json' });
                       downloadBlob(blob, `${selectedDeck.title}.json`);
                     }}>导出</button>
+                    <button className="btn small" onClick={() => void downloadDeck(selectedDeck)}
+                      disabled={packingDeck === selectedDeck.id || !selectedDeck.cards?.length}
+                      title="把该牌组所有卡牌的正面与卡背（按势力去重）打成 zip 下载">
+                      {packingDeck === selectedDeck.id ? '打包中…' : '下载牌组'}
+                    </button>
                     <button className="btn small danger" onClick={async () => {
                       if (!confirm(`删除牌组「${selectedDeck.title}」？`)) return;
                       await api.deleteDeck(selectedDeck.id);

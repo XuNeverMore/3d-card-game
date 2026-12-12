@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { CARD_KINDS, PALETTES, WEATHERS, TERRAINS } from '../core/schema';
 import { ASPECTS, CLEARABLE_FIELDS, CURVES, fields, targetKind } from './animation';
+import { getLayout } from '../core/cardLayouts';
+import { layoutStateSchema, MAX_LAYOUT_PARAMS } from '../core/layoutState';
 
 const string = z.string();
 const id = string.min(1);
@@ -47,10 +49,15 @@ function baseFields(kind: string) {
     return [property, clearable.has(kind + '.' + property) ? value.optional() : value];
   }));
 }
+const fxBinding = z.object({
+  id: z.string().min(1), params: z.record(z.string(), z.union([z.number(), z.string()])).optional(),
+  duration: z.number().positive().optional(), repeat: z.number().int().min(1).max(99).optional(),
+});
 const card = z.object({
   ...baseFields('card'), id, card:cardData, selected:z.boolean().optional(), cardFxReplayKey:frameNumber.optional(),
   // 特效可调参数：key 见 src/fx/params.ts，值只允许数字或颜色字符串
   cardFxParams:z.record(z.string(), z.union([z.number(), z.string()])).optional(),
+  cardLoopFx: z.array(fxBinding).max(99).optional(), cardSingleFx: fxBinding.optional(),
 });
 const clipRange = z.object({startFrame:frameNumber, endFrame:z.int().positive()}).optional();
 // 文字属性随编辑器扩充，旧存档缺字段时按可选处理，载入时由模拟器补默认值
@@ -65,6 +72,13 @@ const text = z.object({
   templateId:string.optional(), fontWeight:string.optional(),
 });
 const effect = z.object({...baseFields('effect'), id, target:string.optional(), clip:clipRange});
+// 地面贴图层：y / rotation / feather 等在类型上可选，允许旧存档缺省
+const ground = z.object({
+  ...Object.fromEntries(Object.entries(baseFields('ground')).map(([k,v])=>[k,v.optional()])),
+  id, name:string, src:id,
+  featherMode:z.enum(['alpha','color']).optional(), featherColor:color.optional(),
+  hideTerrain:z.boolean().optional(),
+});
 const keyBase = {frame:frameNumber, curve:z.enum(CURVES)};
 const trackBase = z.object({target:id, property:id, keys:z.array(z.object({...keyBase, value:z.json()}))});
 const animation = z.object({
@@ -74,11 +88,14 @@ const animation = z.object({
 });
 const state = z.object({
   layers:z.array(z.object({...baseFields('layer'), id, name:string, src:id, groundShadow:z.boolean().optional()})).optional(),
+  grounds:z.array(ground).optional(),
   cards:z.array(card).optional(), libraryCards:z.array(card).optional(), texts:z.array(text).optional(),
   effects:z.array(effect).optional(), camera:z.object({...baseFields('camera'),orbit:z.boolean()}).partial().optional(),
   env:z.object(baseFields('env')).partial().optional(), animation:animation.optional(),
   playing:z.boolean().optional(), speed:z.number().nonnegative().optional(), selectedCardId:id.nullable().optional(),
   showControls:z.boolean().optional(), scalePreset:z.number().optional(),
+  // 排列布局状态：可选，旧存档没有该字段，行为完全不变
+  layout:layoutStateSchema.optional(),
 });
 const envelope = z.object({
   $schema:string.optional(), id:string.regex(/^[\w-]{1,100}$/).optional(), title:string.optional(),
@@ -112,7 +129,7 @@ export function validateSave(document: unknown): SaveIssue[] {
   const scene = parsed.data.state;
   const issues: SaveIssue[] = [];
   const targets = new Set(['env','camera']);
-  const groups = [['layer','layers'], ['card','cards'], ['text','texts'], ['effect','effects']] as const;
+  const groups = [['ground','grounds'], ['layer','layers'], ['card','cards'], ['text','texts'], ['effect','effects']] as const;
   for (const [kind,collection] of groups) {
     scene[collection]?.forEach((object,index) => {
       const target = kind + ':' + object.id;
@@ -128,6 +145,17 @@ export function validateSave(document: unknown): SaveIssue[] {
     scene[collection]?.forEach(({clip},i) => {
       if (clip && clip.endFrame <= clip.startFrame)
         issues.push({path:['state',collection,i,'clip','endFrame'],message:'片段结束帧必须大于开始帧'});
+    });
+  }
+  if (scene.layout) {
+    const l = scene.layout;
+    const def = getLayout(l.id);
+    if (def && l.builder !== def.id) issues.push({
+      path:['state','layout','builder'], message:'内置布局的生成器必须与布局 id 一致',
+    });
+    const keys = Object.keys(l.params ?? {});
+    if (keys.length > MAX_LAYOUT_PARAMS) issues.push({
+      path:['state','layout','params'], message:`布局参数最多 ${MAX_LAYOUT_PARAMS} 个键`,
     });
   }
   const seen = new Set<string>();

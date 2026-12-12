@@ -13,6 +13,7 @@ import { FX_CATALOG, FX_GROUP_META, isCardFx, type CardFxId, type FxGroup, type 
 import { colorParam, formatFxParam, resolveFxParams, fxParamSpecs, type FxParamValues } from '../fx/params';
 import { clearFxDefault, fxDefaults, setFxDefault, useFxDefaults } from '../fx/fxDefaults';
 import { hiddenFxIds, loadFxTrash, restoreFx, trashFx, useFxTrash } from '../fx/fxTrash';
+import { cardFxKind, isLoopCardFx } from '../fx/cardFx';
 
 type Filter = 'all' | FxGroup;
 const FILTERS: Filter[] = ['all', 'card', 'weather', 'battle', 'ambient'];
@@ -35,6 +36,8 @@ export function EffectsPage() {
     () => resolveFxParams(FX_CATALOG[0].id as CardFxId, undefined, fxDefaults()),
   );
   const [defaultsSaved, setDefaultsSaved] = useState(false);
+  const [duration, setDuration] = useState<number | undefined>();
+  const [repeat, setRepeat] = useState(1);
   // 预览卡优先用内置样例里的真实卡；服务端不可用时退回本地兜底样例
   const [cards, setCards] = useState<Card[]>(() => localDemo().deck.cards as Card[]);
   const [cardId, setCardId] = useState('caocao');
@@ -106,6 +109,8 @@ export function EffectsPage() {
     setReplayKey((k) => k + 1);
     setCopied(false);
     setDefaultsSaved(false);
+    setDuration(undefined);
+    setRepeat(1);
     // 切到另一个特效时，参数回到「已保存的默认值 → 参数表默认值」
     setParams(resolveFxParams(isCardFx(id) ? id : undefined, undefined, savedDefaults));
   };
@@ -125,8 +130,13 @@ export function EffectsPage() {
     setParams(resolveFxParams(meta.id, undefined, fxDefaults()));
     setDefaultsSaved(false);
   };
+  const usage = isCardFx(meta.id)
+    ? cardFxKind(meta.id) === 'loop'
+      ? `setCard(instanceId, { cardLoopFx: [{ id: '${meta.id}', duration: 5 }] })`
+      : `setCard(instanceId, { cardSingleFx: { id: '${meta.id}', repeat: 1 } })`
+    : meta.usage;
   const copyUsage = () => {
-    void navigator.clipboard?.writeText(meta.usage).then(() => {
+    void navigator.clipboard?.writeText(usage).then(() => {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     }).catch(() => setCopied(false));
@@ -228,6 +238,7 @@ export function EffectsPage() {
                 {open && items.map((fx) => (
                   <button key={fx.id} className={`fx-item ${meta.id === fx.id ? 'active' : ''}`} onClick={() => choose(fx.id)}>
                     <span className="fx-item-label">{fx.label}</span>
+                    {group === 'card' && <span className="fx-item-kind">{cardFxKind(fx.id as CardFxId) === 'loop' ? '循环' : '单次'}</span>}
                   </button>
                 ))}
               </div>
@@ -239,7 +250,7 @@ export function EffectsPage() {
         <section className="fx-detail">
           <div className="fx-detail-head">
             <div className="fx-detail-title-block">
-              <div className="fx-detail-kicker">{FX_GROUP_META[meta.group].label}</div>
+              <div className="fx-detail-kicker">{FX_GROUP_META[meta.group].label}{isCardFx(meta.id) ? ` · ${cardFxKind(meta.id) === 'loop' ? '循环特效' : '单次特效'}` : ''}</div>
               {/* 说明从左侧列表搬到标题右边：列表只留名字，扫一眼就知道这个特效长什么样 */}
               <div className="fx-detail-title">
                 <h2>{meta.label}</h2>
@@ -257,7 +268,8 @@ export function EffectsPage() {
           <div className={`fx-split${specs.length > 0 ? '' : ' fx-split-solo'}`}>
             <div className="fx-stage">
               <EffectPreview id={meta.id} card={card} transform={transform} strength={strength} paused={paused}
-                replayKey={replayKey} params={isCardFx(meta.id) ? params : undefined} />
+                replayKey={replayKey} params={isCardFx(meta.id) ? params : undefined}
+                duration={isCardFx(meta.id) ? duration : undefined} repeat={isCardFx(meta.id) ? repeat : undefined} />
             </div>
 
             {specs.length > 0 && (
@@ -289,8 +301,23 @@ export function EffectsPage() {
                     <b className="fx-param-value">{formatFxParam(spec, params[spec.key])}</b>
                   </label>
                 ))}
+                {isCardFx(meta.id) && (isLoopCardFx(meta.id) ? (
+                  <label className="fx-param">
+                    <span className="fx-param-label">持续时长</span>
+                    <input type="range" aria-label="持续时长" min={0.5} max={30} step={0.5}
+                      value={duration ?? 30} onChange={(e) => setDuration(e.target.value === '30' && duration === undefined ? undefined : Number(e.target.value))} />
+                    <b className="fx-param-value">{duration === undefined ? '一直循环' : `${duration.toFixed(1)}s`}</b>
+                  </label>
+                ) : (
+                  <label className="fx-param">
+                    <span className="fx-param-label">播放次数</span>
+                    <input type="range" aria-label="播放次数" min={1} max={10} step={1} value={repeat}
+                      onChange={(e) => setRepeat(Number(e.target.value))} />
+                    <b className="fx-param-value">{repeat} 次</b>
+                  </label>
+                ))}
                 <p className="fx-params-note">
-                  滑块区间即允许范围，超出会被收敛。「设为默认」后，之后挂上该特效的卡牌（含模拟器）默认使用这套数值。
+                  滑块区间即允许范围，超出会被收敛。循环特效可设置持续时长；单次特效按自身参数计算一轮时长，播放设定次数后结束。
                 </p>
               </div>
             )}
@@ -327,7 +354,7 @@ export function EffectsPage() {
               <span>调用方式</span>
               <button className="btn small ghost" onClick={copyUsage}>{copied ? '已复制' : '复制'}</button>
             </div>
-            <pre><code>{meta.usage}</code></pre>
+            <pre><code>{usage}</code></pre>
           </div>
         </section>
       </div>

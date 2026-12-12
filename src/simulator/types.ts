@@ -13,9 +13,11 @@ import { emptyAnimation, type Animation } from './animation';
 import type { AnimConfig } from '../lib/animation/types';
 import type { CardFxId } from '../fx/catalog';
 import type { FxParamValues } from '../fx/params';
+import type { CardFxBinding } from '../fx/cardFx';
+import type { SimLayoutState } from '../core/layoutState';
 
 // 向外再导出一次，供控制面板等直接从 ./types 一站式引入
-export type { TerrainId, WeatherId, TimeOfDay, PaletteId, EffectId };
+export type { TerrainId, WeatherId, TimeOfDay, PaletteId, EffectId, SimLayoutState };
 
 /* --------------------------------- 卡牌实例 --------------------------------- */
 
@@ -38,8 +40,12 @@ export interface SimCard {
   o: number;
   /** 是否选中（用于编辑面板高亮） */
   selected: boolean;
-  /** 卡牌自身特效（来自 src/fx/catalog.ts 的 CARD_FX，与舞台特效分离） */
+  /** 旧版单特效字段，仅用于兼容旧存档；新数据使用下面两组字段。 */
   cardFx?: CardFxId;
+  /** 循环特效：可同时挂多个，duration 为空时一直播放。 */
+  cardLoopFx?: CardFxBinding[];
+  /** 单次特效：同时最多一个，按 repeat 次数播放后结束。 */
+  cardSingleFx?: CardFxBinding;
   /** 卡牌特效的播放速度倍率，1 为原速（缺省按 1 处理） */
   cardFxSpeed?: number;
   /** 卡牌特效的自定义颜色（hex，缺省按特效默认色处理，如沙化的沙黄） */
@@ -74,6 +80,11 @@ export interface SimStageEnv {
   cameraFillColor?: string;
   /** 对已渲染舞台做保色提亮，单位 EV。 */
   exposureEV?: number;
+  /**
+   * 舞台画面模糊半径，单位「1080p 下的像素」。
+   * 只作用于 3D 画面（卡牌/地形/特效），文字层仍清晰，便于在虚化背景上压大字。
+   */
+  stageBlur?: number;
 }
 
 /* --------------------------------- 相机/运镜 --------------------------------- */
@@ -105,6 +116,18 @@ export interface ClipRange { startFrame: number; endFrame: number }
 export interface SimText {
   id: string;
   clip?: ClipRange;
+  /**
+   * 渲染空间：screen（默认）= 叠在画布之上的 DOM 层，按屏幕百分比定位，字幕类文字用；
+   * world = 画进 3D 场景的贴图文字，按世界坐标贴在地面/地图上，跟随镜头透视、可被遮挡。
+   */
+  space?: 'screen' | 'world';
+  /** world 模式：世界坐标 X / Z（地面平面）与离地高度 */
+  wx?: number;
+  wy?: number;
+  wz?: number;
+  /** world 模式：单字高度（世界单位）与绕竖直轴旋转 */
+  wh?: number;
+  rotation?: number;
   z?: number;  // 三维深度（相机方向），0 = 贴近相机
   visible: boolean;
   text: string;
@@ -149,6 +172,7 @@ export interface SimText {
 
 export const DEFAULT_SIM_TEXT: Omit<SimText, 'id' | 'clip'> = {
   visible: true,
+  space: 'screen',
   text: '新文字',
   fontId: 'noto-sans-sc',
   fontFamily: 'Noto Sans SC',
@@ -202,6 +226,8 @@ export interface SimEffect {
 export interface SimulatorState {
   /** 透明图层的位置以底边中心为锚点，高度使用舞台世界单位。 */
   layers?: SimImageLayer[];
+  /** 平铺在舞台地面上的贴图层（地图等），参与相机运镜。 */
+  grounds?: SimGroundLayer[];
   animation?: Animation;
   /** 舞台上的卡牌 */
   cards: SimCard[];
@@ -221,6 +247,11 @@ export interface SimulatorState {
   showControls: boolean;
   /** 当前卡牌缩放预设值（拖入舞台/统一缩放时使用） */
   scalePreset: number;
+  /**
+   * 当前排列布局（可选）：只记住「用了哪个布局 + 重排依据」，不存卡牌坐标。
+   * 旧存档没有该字段，行为完全不变；见设计文档 §7.2。
+   */
+  layout?: SimLayoutState;
 }
 
 /* --------------------------------- 默认值 --------------------------------- */
@@ -243,6 +274,7 @@ export const DEFAULT_SIM_STATE: SimulatorState = {
     renderMode: '3d',
     ...CAMERA_FILL_DEFAULTS,
     exposureEV: 0,
+    stageBlur: 0,
   },
   camera: {
     px: 0, py: 12, pz: 14,
@@ -265,6 +297,9 @@ export type SimulatorAction =
   | { type: 'SET_LAYER'; id: string; patch: Partial<SimImageLayer> }
   | { type: 'ADD_LAYER'; layer: SimImageLayer }
   | { type: 'REMOVE_LAYER'; id: string }
+  | { type: 'SET_GROUND'; id: string; patch: Partial<SimGroundLayer> }
+  | { type: 'ADD_GROUND'; ground: SimGroundLayer }
+  | { type: 'REMOVE_GROUND'; id: string }
   | { type: 'EDIT_ANIMATION'; update: (a: Animation) => Animation }
   | { type: 'ADD_CARD'; card: SimCard }
   | { type: 'REMOVE_CARD'; id: string }
@@ -274,8 +309,12 @@ export type SimulatorAction =
   | { type: 'ADD_TO_LIBRARY'; card: SimCard }
   | { type: 'ADD_MANY_TO_LIBRARY'; cards: SimCard[] }
   | { type: 'DRAG_TO_STAGE'; cardId: string }
+  /** 替换舞台卡牌：卡槽（id/位姿/特效/关键帧）不动，只把 card 换成卡牌库里或舞台上的另一张 */
+  | { type: 'REPLACE_STAGE_CARD'; id: string; libraryCardId?: string; stageCardId?: string }
   | { type: 'REMOVE_FROM_STAGE'; id: string }
   | { type: 'SET_SCALE_PRESET'; value: number }
+  /** 记录当前排列布局；null = 清除（撤销一次排列 / 手动排版后） */
+  | { type: 'SET_LAYOUT'; layout: SimLayoutState | null }
   | { type: 'LOAD_STATE'; state: SimulatorState }
   | { type: 'SET_ENV'; patch: Partial<SimStageEnv> }
   | { type: 'SET_CAMERA'; patch: Partial<SimCamera> }
@@ -299,4 +338,35 @@ export interface SimImageLayer {
   height: number;
   opacity: number;
   groundShadow?: boolean;
+}
+
+/**
+ * 地面贴图层：把一张图平铺在舞台地面上（世界坐标 XZ 平面），
+ * 与「背景贴图」不同，它会参与相机运镜——俯拍时铺满画面、推近时有透视、能看到边缘。
+ * 适合把地图 / 地砖 / 案几面等整幅平面图放进 3D 世界。
+ */
+export interface SimGroundLayer {
+  id: string;
+  name: string;
+  src: string;
+  /** 贴图中心的世界坐标（Y 为离地高度，缺省 0.002 防止与地形/阴影面 z-fighting） */
+  x: number;
+  z: number;
+  y?: number;
+  /** 贴图宽度（世界单位），高度按图片比例换算 */
+  width: number;
+  /** 绕 Y 轴旋转（弧度），0 表示图片上方朝 -Z（北） */
+  rotation?: number;
+  opacity: number;
+  /**
+   * 边缘羽化宽度，取值 0..0.5，单位是「贴图较短边的比例」。
+   * 0 为硬边；0.06 约等于向四周淡出 6%。
+   */
+  feather?: number;
+  /** 羽化方式：alpha 淡出到透明（露出舞台底色）/ color 淡到羽化色 */
+  featherMode?: 'alpha' | 'color';
+  /** featherMode 为 color 时的目标色 */
+  featherColor?: string;
+  /** 是否铺在地形之上（缺省 true：有地面贴图时不再渲染程序地形） */
+  hideTerrain?: boolean;
 }

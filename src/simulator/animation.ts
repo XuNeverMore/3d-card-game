@@ -1,6 +1,10 @@
 import { EFFECT_META, PALETTE_META, TERRAIN_META, TIME_META, WEATHER_META } from '../core/schema';
 import { CARD_FX } from '../fx/catalog';
 import type { SimulatorState } from './types';
+import { parseAspect, type Aspect } from './aspect';
+
+export { ASPECTS, ASPECT_META, aspectRatio, parseAspect, stageWidthCss, videoSize } from './aspect';
+export type { Aspect } from './aspect';
 
 export const FPS = 30;
 export const SPEED_PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
@@ -15,12 +19,11 @@ export function recordingSpeed(playback: number, override?: number) {
 }
 export type Value = string | number | boolean | null;
 export const CURVES = ['linear', 'smooth', 'hold'] as const;
-export const ASPECTS = ['16:9', '9:16'] as const;
 export type Curve = typeof CURVES[number];
 export type Key = { frame: number; value: Value; curve: Curve };
 export type Track = { target: string; property: string; keys: Key[] };
 export type Animation = {
-  version: 1; duration: number; aspect: typeof ASPECTS[number]; tracks: Track[]; excluded: string[];
+  version: 1; duration: number; aspect: Aspect; tracks: Track[]; excluded: string[];
   recordingSpeed?: number;
 };
 export const emptyAnimation = (): Animation => ({ version: 1, duration: 300, aspect: '16:9', tracks: [], excluded: [] });
@@ -45,14 +48,18 @@ const color: Field = {label:'颜色', kind:'color'};
 const visible: Field = {label:'可见', kind:'boolean'};
 export const fields: Record<string, Record<string,Field>> = {
   layer: { x:num('位置 X'), y:num('离地高度'), z:num('位置 Z'), height:num('图层高度',0), opacity:num('透明度',0,1) },
+  ground: { x:num('位置 X'), z:num('位置 Z'), y:num('离地高度'), width:num('贴图宽度',0), rotation:num('旋转 (rad)'), opacity:num('透明度',0,1), feather:num('边缘羽化',0,0.5) },
   camera: { px:num('机位 X'), py:num('机位 Y'), pz:num('机位 Z'), tx:num('注视 X'), ty:num('注视 Y'), tz:num('注视 Z'), fov:num('视场角 (°)',1,179) },
   env: { terrain:choice('地形',labels(TERRAIN_META)), weather:choice('天气',labels(WEATHER_META)), timeOfDay:choice('时段',labels(TIME_META)), palette:choice('调色板',labels(PALETTE_META)), stageTexture:{label:'背景贴图',kind:'text'}, stageTextureMix:num('贴图强度',0,1),
     cameraFillEnabled:{label:'镜头补光',kind:'boolean'}, cameraFillIntensity:num('补光强度',0,4), cameraFillColor:{label:'补光颜色',kind:'color'},
-    exposureEV:num('保色提亮 (EV)',0,3), renderMode:choice('显示模式',{'3d':'3D 透视','2d':'2D 正交'}) },
+    exposureEV:num('保色提亮 (EV)',0,3), stageBlur:num('画面模糊 (px)',0,40), renderMode:choice('显示模式',{'3d':'3D 透视','2d':'2D 正交'}) },
   card: { x:num('位置 X'), y:num('位置 Y'), z:num('位置 Z'), rx:num('旋转 X (°)'), ry:num('旋转 Y (°)'), rz:num('旋转 Z (°)'), s:num('缩放',0), o:num('透明度',0,1), cardFx:choice('卡牌特效',{'':'无',...Object.fromEntries(CARD_FX.map(f=>[f.id,f.label]))}), cardFxSpeed:num('特效速度',0.1,4), cardFxColor:color },
   // 文字属性与文字编辑器一一对应；字号/字距/描边/阴影/底色均按画面短边百分比
   text: {
     text:{label:'内容',kind:'text'},
+    space:choice('渲染空间',{'screen':'屏幕叠加','world':'场景内 3D'}),
+    wx:num('世界 X',-100,100), wy:num('离地高度',-5,20), wz:num('世界 Z',-100,100),
+    wh:num('字高 (世界单位)',0.01,20), rotation:num('平面旋转 (rad)',-6.2832,6.2832),
     x:num('水平位置 (%)',0,100), y:num('垂直位置 (%)',0,100), z:num('深度'),
     fontId:{label:'字体',kind:'text'}, fontFamily:{label:'字体族',kind:'text'},
     color,
@@ -73,6 +80,7 @@ export const fields: Record<string, Record<string,Field>> = {
 export function targetKind(target:string) { return target.split(':',1)[0]; }
 export function objects(s:SimulatorState) {
   return [{id:'camera',label:'镜头'},{id:'env',label:'舞台'},
+    ...(s.grounds ?? []).map(ground => ({id:'ground:'+ground.id, label:ground.name})),
     ...(s.layers ?? []).map(layer => ({id:'layer:'+layer.id, label:layer.name})),
     ...s.cards.map(c=>({id:'card:'+c.id,label:c.card.name})),
     ...s.texts.map(t=>({id:'text:'+t.id,label:t.text})),
@@ -81,6 +89,7 @@ export function objects(s:SimulatorState) {
 export function targetValue(s:SimulatorState,target:string,property:string): Value {
   const id = target.slice(target.indexOf(':')+1);
   const obj = target === 'camera' ? s.camera : target === 'env' ? s.env :
+    target.startsWith('ground:') ? s.grounds?.find(ground => ground.id===id) :
     target.startsWith('layer:') ? s.layers?.find(layer => layer.id===id) :
     target.startsWith('card:') ? s.cards.find(c=>c.id===id) :
     target.startsWith('text:') ? s.texts.find(c=>c.id===id) : s.effects.find(c=>c.id===id);
@@ -157,6 +166,7 @@ export function evaluate(state: SimulatorState, frame: number, draft: Draft = {}
     camera: apply(state.camera, 'camera'),
     env: apply(state.env, 'env'),
     cards: state.cards.map(card => apply(card, 'card:' + card.id)),
+    grounds: state.grounds?.map(ground => apply(ground, 'ground:' + ground.id)),
     layers: state.layers?.map(layer => apply(layer, 'layer:' + layer.id)),
     texts: state.texts.map(text => apply(text, 'text:' + text.id)),
     effects: state.effects.map(effect => apply(effect, 'effect:' + effect.id)),
@@ -213,7 +223,7 @@ export function normalizeAnimation(state: SimulatorState): Animation {
   return {
     version: 1, duration, tracks,
     ...(Number.isFinite(saved.recordingSpeed) && saved.recordingSpeed! > 0 ? {recordingSpeed:saved.recordingSpeed} : {}),
-    aspect: saved.aspect === '9:16' ? '9:16' : '16:9',
+    aspect: parseAspect(saved.aspect),
     excluded: Array.isArray(saved.excluded) ? saved.excluded.filter(id => targets.has(id)) : [],
   };
 }

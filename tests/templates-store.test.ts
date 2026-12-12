@@ -78,6 +78,23 @@ describe('模板数据存储层', () => {
     expect(store.getSimulatorSave('sim-a').kind).toBe('save');
   });
 
+  it('名称和简介可编辑并出现在列表摘要里，副本继承简介', () => {
+    store.saveSimulatorTemplate({
+      id: 'tpl-desc', title: '初始名', description: '初始简介', state: stateOf('desc'),
+    });
+    expect(store.listSimulatorTemplates(false).find((t: { id: string }) => t.id === 'tpl-desc').description).toBe('初始简介');
+
+    store.saveSimulatorTemplate({ id: 'tpl-desc', title: '新名字', description: '改过的简介' });
+    const edited = store.getSimulatorSave('tpl-desc');
+    expect(edited.title).toBe('新名字');
+    expect(edited.description).toBe('改过的简介');
+    expect((edited.state as { _marker: string })._marker).toBe('desc'); // 编辑元数据不动 state
+
+    const copy = store.copySimulatorTemplate('tpl-desc');
+    expect(store.getSimulatorSave(copy.id).description).toBe('改过的简介');
+    store.purgeSimulatorTemplate('tpl-desc');
+  });
+
   it('假删除进回收站、可还原；彻底删除不影响派生存档', () => {
     const copy = store.copySimulatorTemplate('tpl-1', { title: '副本甲' });
     expect(store.listSimulatorTemplates(false).some((t: { id: string }) => t.id === 'tpl-1')).toBe(true);

@@ -5,11 +5,11 @@ import { CARD_WORLD_W, CARD_WORLD_H, CARD_THICKNESS, CARD_CORNER_RATIO } from '.
 import { CARD_W, CX, CY, burnRadius, makeAsh, smoothstep } from '../fx/burnPattern';
 import { burnFireField } from '../fx/burnFlames';
 import { numParam, type FxParamValues } from '../fx/params';
+import { BURN_CYCLE } from '../fx/duration';
 import { CardEffectTime, FrameBusContext } from './bus';
 import { createBurnGeometry } from './burnGeometry';
 
 const pixel = CARD_WORLD_W / CARD_W;
-const cycle = 8;
 const vertexShader = `
   varying vec2 vPaper;
   void main() {
@@ -71,10 +71,10 @@ export function BurningCard({ paused, opacity, params }: { paused: boolean; opac
 
   useFrame((_, dt) => {
     // 速度倍率只缩放特效自身的时间，不影响时间轴。
-    if (localTime !== undefined) elapsed.current = (localTime * speed) % cycle;
-    else if (!paused) elapsed.current = (elapsed.current + (bus.delta ?? dt) * speed) % cycle;
+    if (localTime !== undefined) elapsed.current = (localTime * speed) % BURN_CYCLE;
+    else if (!paused) elapsed.current = (elapsed.current + (bus.delta ?? dt) * speed) % BURN_CYCLE;
     const time = elapsed.current;
-    const radius = burnRadius(time / cycle);
+    const radius = burnRadius(time / BURN_CYCLE);
     paper.update(radius);
     if (flame.current) {
       flame.current.visible = time > 0.30 && paper.geometry.drawRange.count > 0;
@@ -86,7 +86,7 @@ export function BurningCard({ paused, opacity, params }: { paused: boolean; opac
     if (!mesh) return;
     let count = 0;
     for (const flake of ash) {
-      const age = time - flake.release * cycle;
+      const age = time - flake.release * BURN_CYCLE;
       if (age <= 0 || age >= flake.life) continue;
       const fade = smoothstep(0, 0.08, age) * (1 - smoothstep(flake.life * 0.48, flake.life, age));
       const sway = Math.sin(age * 4 + flake.phase);

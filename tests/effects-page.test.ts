@@ -26,7 +26,8 @@ it.each([
   expect(screen.getByRole('heading', { name: label })).toBeTruthy();
   expect(screen.getByText('象征含义')).toBeTruthy();
   expect(screen.getByText('适用场景')).toBeTruthy();
-  expect(vi.mocked(SimulatorStage).mock.lastCall![0].state.cards[0].cardFx).toBe(id);
+  const previewCard = vi.mocked(SimulatorStage).mock.lastCall![0].state.cards[0];
+  expect(previewCard.cardSingleFx?.id ?? previewCard.cardLoopFx?.[0]?.id).toBe(id);
 });
 
 it('在同一模拟器卡牌实例上调整位姿，重播与切换特效时保留属性', () => {
@@ -50,5 +51,5 @@ it('在同一模拟器卡牌实例上调整位姿，重播与切换特效时保�
   expect(stage().replayKey).not.toBe(originalReplay);
   expect(stage().state.playing).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: /^蓝焰斗气/ }));
-  expect(stage().state.cards[0]).toMatchObject({ ...pose, cardFx: 'blue-aura' });
+  expect(stage().state.cards[0]).toMatchObject({ ...pose, cardLoopFx: [{ id: 'blue-aura' }] });
 });

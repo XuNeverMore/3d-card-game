@@ -18,7 +18,7 @@ export interface TextTemplateConfig {
   color: string
   /** 字号：画布短边百分比 */
   size: number
-  /** 文字中心点：画布百分比坐标 */
+  /** 文字定位锚点：画布百分比坐标；横排按左/中/右，竖排按上/中/下 */
   x: number
   y: number
   weight: number

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CARD_FX_PARAMS, fxParamSpecs, resolveFxParams, clampFxParam, formatFxParam } from '../src/fx/params';
-import { SAND_SWEEP_ID, BURN_AWAY_ID, ARC_LIGHT_ID } from '../src/fx/catalog';
+import { SAND_SWEEP_ID, BURN_AWAY_ID, ARC_LIGHT_ID, FLOAT_ID } from '../src/fx/catalog';
 import { validateSave } from '../src/simulator/saveContract';
 
 describe('特效参数表', () => {
@@ -26,8 +26,16 @@ describe('特效参数表', () => {
   it('沙化提供侵蚀速度、风力、密度、大小与颜色', () => {
     expect(fxParamSpecs(SAND_SWEEP_ID).map((s) => s.key)).toEqual(['speed', 'wind', 'density', 'size', 'color']);
     expect(fxParamSpecs(BURN_AWAY_ID).map((s) => s.key)).toEqual(['speed']);
-    expect(fxParamSpecs(ARC_LIGHT_ID)[0]).toMatchObject({ key: 'speed', min: 0.25, max: 3 });
+    // 挥刀与斩断共用放宽后的上限（base 3.0s → 6× 可压到 0.5s）
+    expect(fxParamSpecs(ARC_LIGHT_ID)[0]).toMatchObject({ key: 'speed', min: 0.25, max: 6 });
     expect(fxParamSpecs(undefined)).toEqual([]);
+  });
+
+  it('上下浮动提供幅度（世界单位）与速率（倍率）', () => {
+    expect(fxParamSpecs(FLOAT_ID).map((s) => s.key)).toEqual(['amplitude', 'speed']);
+    expect(fxParamSpecs(FLOAT_ID)[0]).toMatchObject({ label: '浮动幅度', min: 0.02, max: 0.8, default: 0.12 });
+    expect(fxParamSpecs(FLOAT_ID)[1]).toMatchObject({ label: '浮动速率', min: 0.2, max: 3, default: 1 });
+    expect(resolveFxParams(FLOAT_ID, { amplitude: 9, speed: 0 })).toMatchObject({ amplitude: 0.8, speed: 0.2 });
   });
 });
 
@@ -71,6 +79,11 @@ describe('存档契约', () => {
 
   it('接受卡片上的 cardFxParams', () => {
     const state = { cards: [{ ...stageCard, cardFx: SAND_SWEEP_ID, cardFxParams: { speed: 2, color: '#d9b96b' } }] };
+    expect(validateSave({ state })).toEqual([]);
+  });
+
+  it('接受上下浮动的卡牌特效与幅度/速率参数', () => {
+    const state = { cards: [{ ...stageCard, cardFx: 'float', cardFxParams: { amplitude: 0.4, speed: 2 } }] };
     expect(validateSave({ state })).toEqual([]);
   });
 

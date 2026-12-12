@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "img-mxj524ke-29ac3c",
+      "name": "舞台暗场背板_深褐",
+      "ratio": "16:9",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 83309,
+      "mime": "image/png",
+      "ext": "png",
+      "createdAt": 1797002781854
+    },
+    {
+      "id": "img-mxj4wl9j-7d8bff",
+      "name": "唐代疆域_课本风格_无字底图",
+      "ratio": "16:9",
+      "width": 1672,
+      "height": 941,
+      "bytes": 2199275,
+      "mime": "image/png",
+      "ext": "png",
+      "createdAt": 1797002523559
+    }
+  ]
+}

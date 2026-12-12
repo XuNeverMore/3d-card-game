@@ -4,6 +4,7 @@ import { briefIntro } from '../core/cardText';
 import { PALETTE_META } from '../core/schema';
 import { CARD_ASPECT } from '../core/cardMetrics';
 import { api } from '../api';
+import { downloadBlob } from './download';
 import {
   getBackCanvas, getCardCanvas, loadPortrait, loadStyle,
   subscribePortraits, subscribeStyles, TEX_W,
@@ -14,6 +15,9 @@ import {
 const clampZoom = (zoom: number) => Math.min(2.5, Math.max(0.5, zoom));
 type Point = { x: number; y: number };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+/** 卡名里可能带路径分隔符等文件名非法字符，导出前先洗一遍 */
+const safeFileName = (name: string) =>
+  (name.replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^_+|_+$/g, '') || 'card').slice(0, 60);
 
 /** 立体查看：正反面都走与项目内 3D 卡面相同的 canvas 渲染，保证牌库看到的是同一张脸 */
 export function CardViewer({ card, deckId, onClose, onCardChange }: {
@@ -31,6 +35,7 @@ export function CardViewer({ card, deckId, onClose, onCardChange }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -168,11 +173,37 @@ export function CardViewer({ card, deckId, onClose, onCardChange }: {
       setError('复制失败，请手动选中 ID 复制');
     }
   };
+  // 下载卡牌：直接拿预览画布导 PNG，所见即所得（立绘、边框、装饰、姓名印章都已画在上面）。
+  // 画布本身按屏幕像素密度渲染到 1024~2048 宽，比浏览器里看到的卡片清晰得多。
+  const downloadCard = async () => {
+    const canvas = front.current;
+    if (!canvas || downloading) return;
+    setDownloading(true);
+    setError('');
+    try {
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('画布导出失败');
+      downloadBlob(blob, `${safeFileName(current.name)}.png`);
+    } catch (err) {
+      setError(`下载失败：${(err as Error).message}`);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <dialog className="card-viewer" ref={dialog} aria-labelledby="viewer-title"
       onCancel={(event) => { event.preventDefault(); onClose(); }}>
-      <header><h2 id="viewer-title">{info.name}</h2><button className="btn" onClick={onClose}>关闭</button></header>
+      <header>
+        <h2 id="viewer-title">{info.name}</h2>
+        <div className="viewer-head-actions">
+          <button className="btn small" onClick={() => void downloadCard()} disabled={downloading}
+            title="把这张卡面导出成 PNG 图片">
+            {downloading ? '导出中…' : '⤓ 下载卡牌'}
+          </button>
+          <button className="btn" onClick={onClose}>关闭</button>
+        </div>
+      </header>
       <div className="viewer-layout">
         <div className="viewer-primary">
           <div className="viewer-stage" ref={stage} tabIndex={0} aria-label="拖动旋转，滚轮或双指缩放，方向键旋转"

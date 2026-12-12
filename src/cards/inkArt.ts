@@ -477,7 +477,7 @@ function drawBattlefield(ctx: CanvasRenderingContext2D, cfg: InkArtConfig, o: In
 
 /* ------------------------------- 注册表 ------------------------------- */
 
-/* ---------------------- 主题四~六：程序舞台（16:9 自适应） ---------------------- */
+/* ---------------------- 主题四~六：程序插画（画幅自适应） ---------------------- */
 
 /** 幽竹月庭：青玉冷调、圆月白墙、竹影摇曳 */
 function drawBambooMoon(ctx: any, cfg: InkArtConfig, o: InkDrawOptions) {
@@ -615,55 +615,63 @@ function drawPalaceSnow(ctx: any, cfg: InkArtConfig, o: InkDrawOptions) {
   }
   ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
 
-  // 宫殿：三层飞檐，中轴对称
+  // 宫殿：三层飞檐，中轴对称。
+  // 殿身尺寸全部由「宽」推算（宽:高 ≈ 1.9:1），底沿锚在画面下部向上叠飞檐 ——
+  // 这样换成 9:16 / 3:4 竖版时宫殿不会被高度拉成细塔。竖版再把殿身放大一档，免得显得过小。
   const cx = w * 0.5;
-  const bodyW = w * 0.44;
+  const grow = Math.max(1, Math.min(1.5, (h / w) / (16 / 9)));
+  const bodyW = w * 0.44 * grow;
+  const bodyH = bodyW * 0.53;
+  const baseY = h * 0.9;
+  const bodyTop = baseY - bodyH;
   ctx.fillStyle = tone(base, -0.86);
-  ctx.fillRect(cx - bodyW / 2, h * 0.52, bodyW, h * 0.42);
+  ctx.fillRect(cx - bodyW / 2, bodyTop, bodyW, bodyH);
   // 柱
   ctx.fillStyle = tone(base, -0.7);
   for (let i = 0; i < 5; i++) {
     const px = cx - bodyW / 2 + bodyW * (i / 4);
-    ctx.fillRect(px - w * 0.008, h * 0.54, w * 0.016, h * 0.4);
+    ctx.fillRect(px - bodyW * 0.018, bodyTop + bodyH * 0.04, bodyW * 0.036, bodyH * 0.92);
   }
-  // 飞檐（三层，越上越窄）
+  // 飞檐（三层，越上越窄；半宽、厚度都相对殿身宽算）
   const eaves = [
-    { y: 0.52, half: 0.32 }, { y: 0.42, half: 0.26 }, { y: 0.33, half: 0.2 },
+    { lift: 0, half: 0.73 }, { lift: 0.24, half: 0.59 }, { lift: 0.45, half: 0.46 },
   ];
   eaves.forEach((e) => {
-    const ey = h * e.y, hw = w * e.half;
+    const ey = bodyTop - bodyH * e.lift, hw = bodyW * e.half;
     ctx.fillStyle = tone(base, -0.94);
     ctx.beginPath();
     ctx.moveTo(cx - hw * 1.12, ey);
-    ctx.quadraticCurveTo(cx - hw, ey - h * 0.02, cx - hw * 0.86, ey - h * 0.035);
-    ctx.quadraticCurveTo(cx, ey - h * 0.075, cx + hw * 0.86, ey - h * 0.035);
-    ctx.quadraticCurveTo(cx + hw, ey - h * 0.02, cx + hw * 1.12, ey);
-    ctx.lineTo(cx + hw * 1.02, ey + h * 0.012);
-    ctx.lineTo(cx - hw * 1.02, ey + h * 0.012);
+    ctx.quadraticCurveTo(cx - hw, ey - bodyH * 0.05, cx - hw * 0.86, ey - bodyH * 0.09);
+    ctx.quadraticCurveTo(cx, ey - bodyH * 0.19, cx + hw * 0.86, ey - bodyH * 0.09);
+    ctx.quadraticCurveTo(cx + hw, ey - bodyH * 0.05, cx + hw * 1.12, ey);
+    ctx.lineTo(cx + hw * 1.02, ey + bodyH * 0.03);
+    ctx.lineTo(cx - hw * 1.02, ey + bodyH * 0.03);
     ctx.closePath(); ctx.fill();
   });
-  // 脊兽小尖
+  // 脊兽小尖（顶檐屋脊上）
   ctx.fillStyle = tone(base, -0.94);
-  ctx.beginPath(); ctx.moveTo(cx, h * 0.29); ctx.lineTo(cx - w * 0.012, h * 0.33);
-  ctx.lineTo(cx + w * 0.012, h * 0.33); ctx.closePath(); ctx.fill();
+  const ridgeY = bodyTop - bodyH * 0.62;
+  ctx.beginPath(); ctx.moveTo(cx, ridgeY); ctx.lineTo(cx - bodyH * 0.05, ridgeY + bodyH * 0.12);
+  ctx.lineTo(cx + bodyH * 0.05, ridgeY + bodyH * 0.12); ctx.closePath(); ctx.fill();
 
   // 宫灯：两点暖光，缓慢呼吸
   [0.36, 0.64].forEach((fx, i) => {
-    const lx = w * fx, ly = h * 0.55;
+    const lx = cx + (fx - 0.5) * bodyW * 1.46, ly = bodyTop + bodyH * 0.24;
     const glow = 0.5 + 0.5 * Math.sin(t * 1.1 + i * 2);
-    const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, w * 0.05);
+    const gr = bodyW * 0.115;
+    const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, gr);
     lg.addColorStop(0, `rgba(255,168,86,${0.55 + glow * 0.3})`);
     lg.addColorStop(1, 'rgba(255,168,86,0)');
-    ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(lx, ly, w * 0.05, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(lx, ly, gr, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgba(255,186,110,.95)';
-    ctx.beginPath(); ctx.ellipse(lx, ly, w * 0.007, h * 0.014, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(lx, ly, bodyW * 0.016, bodyH * 0.032, 0, 0, Math.PI * 2); ctx.fill();
   });
 
   // 台阶
   ctx.fillStyle = tone(base, -0.8);
   for (let i = 0; i < 4; i++) {
     const sw = bodyW * (0.62 + i * 0.1);
-    ctx.fillRect(cx - sw / 2, h * (0.9 + i * 0.025), sw, h * 0.026);
+    ctx.fillRect(cx - sw / 2, baseY + bodyH * (0.02 + i * 0.055), sw, bodyH * 0.06);
   }
 
   // 落雪：确定性雪点循环下落
@@ -802,7 +810,9 @@ function drawDesertDunes(ctx: any, cfg: InkArtConfig, o: InkDrawOptions) {
   const rand = rng(seed);
   const t = phase;
   const unit = Math.min(w, h);
-  const horizon = h * (o.frame === 'card' ? 0.55 : 0.6);
+  // 竖版把地平线往下收（横屏 0.6 → 9:16 的 0.45），否则长画幅里 60% 都是空天，沙丘只剩一条窄带
+  const tall = o.frame === 'card' ? 0 : Math.max(0, Math.min(1, (1 - w / h) / 0.4));
+  const horizon = h * (o.frame === 'card' ? 0.55 : 0.6 - 0.15 * tall);
 
   // 1. 天空：顶上偏沉，向地平线渐次熔金
   const sky = ctx.createLinearGradient(0, 0, 0, horizon);
@@ -814,18 +824,20 @@ function drawDesertDunes(ctx: any, cfg: InkArtConfig, o: InkDrawOptions) {
   ctx.fillRect(0, 0, w, horizon + 1);
 
   // 2. 地平线以下先铺不透明沙底：半透明沙丘层叠在它上面才不会漏出透明缝
-  const bed = ctx.createLinearGradient(0, horizon - h * 0.06, 0, h);
-  bed.addColorStop(0, tone(base, 0.7));
-  bed.addColorStop(0.22, tone(base, 0.28));
+  //    渐变起点就是填充起点（差一点就会漏出一条纯色硬边）
+  const bedTop = horizon - h * 0.02;
+  const bed = ctx.createLinearGradient(0, bedTop, 0, h);
+  bed.addColorStop(0, tone(base, 0.84));   // 与天空底部的熔金色接上，地平线不出现硬边
+  bed.addColorStop(0.26, tone(base, 0.28));
   bed.addColorStop(0.62, tone(base, -0.04));
   bed.addColorStop(1, tone(base, -0.42));
   ctx.fillStyle = bed;
-  ctx.fillRect(0, horizon - h * 0.06, w, h - horizon + h * 0.06);
+  ctx.fillRect(0, bedTop, w, h - bedTop);
 
   // 2. 落日：贴地平线，光晕随呼吸微胀；日轮下缘被沙尘吃掉一点
   const sx = w * 0.7;
   const sy = horizon - h * 0.05;
-  const sr = w * 0.05;
+  const sr = w * 0.05 * (1 + 0.5 * tall);
   const pulse = 1 + Math.sin(t * 0.5) * 0.06;
   const halo = ctx.createRadialGradient(sx, sy, sr * 0.5, sx, sy, sr * 4.6 * pulse);
   halo.addColorStop(0, 'rgba(255,238,200,.42)');
@@ -870,19 +882,29 @@ function drawDesertDunes(ctx: any, cfg: InkArtConfig, o: InkDrawOptions) {
     ctx.fillRect(drift - w * 0.06, yy - h * 0.025, w * 1.12, h * 0.05);
   }
 
-  // 5. 三层沙丘：越近越暗、振幅越大；脊线逆光一道极淡亮边
+  // 5. 三层沙丘：越近越暗、振幅越大；脊线逆光一道极淡亮边。
+  //    舞台按「地平线以下的可用高度」排布，竖版沙丘会跟着长高；卡面沿用原来的整幅比例
+  const scene = o.frame !== 'card';
+  const fg = h - horizon;
+  const rows = scene
+    ? [{ y: horizon + fg * 0.16, amp: fg * 0.175 },
+       { y: horizon + fg * 0.44, amp: fg * 0.23 },
+       { y: horizon + fg * 0.76, amp: fg * 0.2875 }]
+    : [{ y: h * 0.665, amp: h * 0.07 },
+       { y: h * 0.775, amp: h * 0.092 },
+       { y: h * 0.905, amp: h * 0.115 }];
   const layers = [
-    { base: 0.665, amp: 0.07, top: 0.64, bottom: 0.44, seed: 1.3, alpha: 0.8 },
-    { base: 0.775, amp: 0.092, top: 0.4, bottom: 0.02, seed: 3.6, alpha: 0.9 },
-    { base: 0.905, amp: 0.115, top: 0.14, bottom: -0.44, seed: 6.2, alpha: 1 },
-  ];
+    { top: 0.64, bottom: 0.44, seed: 1.3, alpha: 0.8 },
+    { top: 0.4, bottom: 0.02, seed: 3.6, alpha: 0.9 },
+    { top: 0.14, bottom: -0.44, seed: 6.2, alpha: 1 },
+  ].map((L, i) => ({ ...L, ...rows[i] }));
   layers.forEach((L, li) => {
     const pts: [number, number][] = [];
     const steps = 16;
     for (let i = 0; i <= steps; i++) {
       const x = (-0.08 + (i / steps) * 1.16) * w;
       const nz = Math.sin(i * 0.72 + L.seed) * 0.52 + Math.sin(i * 1.9 + L.seed * 2.1) * 0.24;
-      const y = h * L.base - (0.42 + nz) * L.amp * h;
+      const y = L.y - (0.42 + nz) * L.amp;
       pts.push([x, y]);
     }
     const trace = () => {
@@ -900,7 +922,7 @@ function drawDesertDunes(ctx: any, cfg: InkArtConfig, o: InkDrawOptions) {
     ctx.lineTo(w * 1.08, h * 1.02);
     ctx.lineTo(-w * 0.08, h * 1.02);
     ctx.closePath();
-    const g = ctx.createLinearGradient(0, h * L.base - L.amp * h, 0, h);
+    const g = ctx.createLinearGradient(0, L.y - L.amp, 0, h);
     g.addColorStop(0, tone(base, L.top));
     g.addColorStop(0.5, tone(base, (L.top + L.bottom) / 2));
     g.addColorStop(1, tone(base, L.bottom));
@@ -928,7 +950,7 @@ function drawDesertDunes(ctx: any, cfg: InkArtConfig, o: InkDrawOptions) {
   ctx.lineCap = 'round';
   for (let i = 0; i < 34; i++) {
     const depth = rand();
-    const y = h * (0.68 + depth * 0.31);
+    const y = scene ? horizon + fg * (0.2 + depth * 0.775) : h * (0.68 + depth * 0.31);
     const len = w * (0.05 + depth * 0.3);
     const speed = w * (0.014 + depth * 0.055);
     const span = w * 1.15;
@@ -947,7 +969,7 @@ function drawDesertDunes(ctx: any, cfg: InkArtConfig, o: InkDrawOptions) {
   // 8. 吹沙：比风纹更快的一层细横线，低处最明显
   for (let i = 0; i < 42; i++) {
     const depth = rand();
-    const y = h * (0.64 + depth * 0.4);
+    const y = scene ? horizon + fg * (0.1 + depth) : h * (0.64 + depth * 0.4);
     const v = w * (0.1 + depth * 0.2);
     const span = w * 1.2;
     const x = (((rand() * w + t * v) % span) + span) % span - w * 0.1;
@@ -1003,7 +1025,7 @@ function drawDesertDunes(ctx: any, cfg: InkArtConfig, o: InkDrawOptions) {
     ctx.stroke();
     ctx.restore();
   };
-  const caravanY = h * 0.815;
+  const caravanY = scene ? horizon + fg * 0.5375 : h * 0.815;
   const gait = t * 2.2;
   [
     { x: 0.135, s: 0.085, ph: 0.6 },
@@ -1015,12 +1037,13 @@ function drawDesertDunes(ctx: any, cfg: InkArtConfig, o: InkDrawOptions) {
   });
 
   // 贴地沙尘：把驼队与沙纹一起柔进远景，避免剪影像贴纸
-  const haze = ctx.createLinearGradient(0, h * 0.7, 0, h * 0.92);
+  const hazeTop = caravanY - fg * 0.29, hazeH = fg * 0.55;
+  const haze = ctx.createLinearGradient(0, hazeTop, 0, hazeTop + hazeH);
   haze.addColorStop(0, 'rgba(236,220,188,0)');
   haze.addColorStop(0.5, 'rgba(236,220,188,.16)');
   haze.addColorStop(1, 'rgba(236,220,188,0)');
   ctx.fillStyle = haze;
-  ctx.fillRect(0, h * 0.7, w, h * 0.22);
+  ctx.fillRect(0, hazeTop, w, hazeH);
 
   // 10. 前景沙草：迎风轻摆，压住画面下沿
   const tuft = (x: number, y: number, len: number, i: number) => {
@@ -1099,7 +1122,7 @@ export const INK_SERIES: InkSeries[] = [
     },
   },
   {
-    // 程序舞台：幽竹月庭
+    // 程序插画：幽竹月庭
     id: 'bamboo-moon',
     name: '幽竹月庭',
     hint: '青玉冷调，圆月白墙与竹影摇曳，适合文戏对话',
@@ -1111,7 +1134,7 @@ export const INK_SERIES: InkSeries[] = [
     draw: drawBambooMoon,
   },
   {
-    // 程序舞台：宫阙雪夜
+    // 程序插画：宫阙雪夜
     id: 'palace-snow',
     name: '宫阙雪夜',
     hint: '玄铁夜蓝，中轴对称宫殿与宫灯落雪，适合宫廷权谋',
@@ -1123,7 +1146,7 @@ export const INK_SERIES: InkSeries[] = [
     draw: drawPalaceSnow,
   },
   {
-    // 程序舞台：江畔孤舟
+    // 程序插画：江畔孤舟
     id: 'river-boat',
     name: '江畔孤舟',
     hint: '青绿江面，远山孤舟与渔火，适合离别独白',
@@ -1135,7 +1158,7 @@ export const INK_SERIES: InkSeries[] = [
     draw: drawRiverBoat,
   },
   {
-    // 程序舞台：大漠流沙
+    // 程序插画：大漠流沙
     id: 'desert-dunes',
     name: '大漠流沙',
     hint: '沙丘层叠、风纹横移与驼队缓行，适合远行与戍边',

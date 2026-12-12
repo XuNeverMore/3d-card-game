@@ -22,17 +22,18 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: '请求体无效' }, { status: 400 });
   }
   const title = typeof body.title === 'string' ? body.title.slice(0, 120) : '';
+  const description = typeof body.description === 'string' ? body.description.slice(0, 500) : '';
   const folder = typeof body.folder === 'string' ? body.folder.slice(0, 80) : '';
 
   if (typeof body.fromSaveId === 'string' && body.fromSaveId) {
-    const record = store.createSimulatorTemplateFromSave(body.fromSaveId, { title, folder });
+    const record = store.createSimulatorTemplateFromSave(body.fromSaveId, { title, description, folder });
     if (!record) return NextResponse.json({ error: '源存档不存在' }, { status: 404 });
-    return NextResponse.json({ id: record.id, title: record.title, updatedAt: record.updatedAt }, { status: 201 });
+    return NextResponse.json({ id: record.id, title: record.title, description: record.description, updatedAt: record.updatedAt }, { status: 201 });
   }
 
   if (!body.state || typeof body.state !== 'object' || !Array.isArray(body.state.cards)) {
     return NextResponse.json({ error: '缺少有效的模拟器 state' }, { status: 400 });
   }
-  const record = store.saveSimulatorTemplate({ title: title || '未命名模板', folder, state: body.state });
-  return NextResponse.json({ id: record.id, title: record.title, updatedAt: record.updatedAt }, { status: 201 });
+  const record = store.saveSimulatorTemplate({ title: title || '未命名模板', description, folder, state: body.state });
+  return NextResponse.json({ id: record.id, title: record.title, description: record.description, updatedAt: record.updatedAt }, { status: 201 });
 }

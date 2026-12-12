@@ -55,6 +55,11 @@ const PARTICLE_AURA_IDS: CardFxId[] = [
 ];
 
 const table: Partial<Record<CardFxId, FxParamSpec[]>> = {
+  // 上下浮动：幅度用世界单位（与卡牌的 x/y/z 同一套坐标），速率是相对基准节奏的倍率
+  float: [
+    { key: 'amplitude', kind: 'range', label: '浮动幅度', min: 0.02, max: 0.8, step: 0.01, default: 0.12, digits: 2 },
+    rate('speed', '浮动速率', 0.2, 3),
+  ],
   'sand-sweep': [
     speed('侵蚀速度'),
     rate('wind', '风力', 0.4, 2),
@@ -64,11 +69,13 @@ const table: Partial<Record<CardFxId, FxParamSpec[]>> = {
   ],
   'burn-away': [speed('燃烧速度')],
   devour: [speed('侵蚀速度')],
-  'arc-light': [rate('speed', '挥刀速度', 0.25, 3)],
+  'arc-light': [rate('speed', '挥刀速度', 0.25, 6)],
 };
 for (const id of Object.keys(exitStages) as ExitFxId[]) {
   table[id] = exitStages[id].flatMap(({ key, label }) => key && label ? [rate(key, label, 0.3, 2.5)] : []);
 }
+/** 斩断要能压到 0.5s（base 3.0s → 6×），比其它退场特效放得更开 */
+table['blade-cut'] = [rate('cutSpeed', '斩开速度', 0.3, 6), rate('fallSpeed', '断片抛落速度', 0.3, 6)];
 for (const id of FLAME_IDS) table[id] = [speed('火焰速度', 0.3, 2), rate('intensity', '火势', 0.5, 1.6)];
 for (const id of PARTICLE_AURA_IDS) {
   table[id] = [speed('粒子速度'), rate('size', '粒径', 0.5, 2), rate('density', '密度', 0.4, 1.6)];

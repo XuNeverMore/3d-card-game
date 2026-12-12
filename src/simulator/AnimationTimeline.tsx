@@ -4,6 +4,7 @@ import { SpeedOptions } from './SpeedOptions';
 import { ClipTracks } from './ClipTracks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { changeKey, fields, FPS, objects, targetKind, type Curve } from './animation';
+import { ASPECTS, ASPECT_META, parseAspect } from './aspect';
 import type { AnimationEditor } from './useAnimationEditor';
 
 type ValueT = string | number | boolean | null;
@@ -107,8 +108,8 @@ export function AnimationTimeline({editor:e,onRecord,disabled}:{editor:Animation
         }}/> 秒</span>
       <label><input type="checkbox" checked={e.loop} onChange={ev=>e.setLoop(ev.target.checked)}/>循环</label>
       <label><input type="checkbox" checked={e.auto} onChange={ev=>e.setAuto(ev.target.checked)}/>自动打点</label>
-      <select aria-label="画幅" value={animation.aspect} onChange={ev=>{const aspect=ev.target.value==='9:16'?'9:16':'16:9'; e.update(a=>({...a,aspect}));}}>
-        <option value="16:9">横屏 16:9</option><option value="9:16">竖屏 9:16</option>
+      <select aria-label="画幅" value={animation.aspect} onChange={ev=>e.update(a=>({...a,aspect:parseAspect(ev.target.value)}))}>
+        {ASPECTS.map(a=><option key={a} value={a}>{ASPECT_META[a].label}</option>)}
       </select>
       <button className="btn primary small" onClick={onRecord}>录制动画</button>
     </div>

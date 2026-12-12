@@ -1,5 +1,5 @@
 /**
- * 程序舞台预设（2D 背景）——模拟器里可直接点选的一组舞台贴图。
+ * 程序插画舞台预设（2D 背景）——模拟器里可直接点选的一组舞台贴图。
  *
  * 每个预设指向 inkArt.ts 里的一个程序插画系列，复用同一套 draw 函数：
  * 浏览器卡面、卡背、舞台背景、PNG 导出共用绘制代码。
@@ -40,12 +40,27 @@ export const STAGE_PRESETS: StagePreset[] = [
     series: 'desert-dunes', variant: 'default', palette: 'gold', animated: true, accent: '#d8a25c' },
 ];
 
+/** 舞台贴图的长边像素：16:9 即 1280×720，竖版按画幅收窄短边，保证不被拉伸 */
+export const STAGE_TEXTURE_LONG_SIDE = 1280;
+
+/**
+ * 按画幅算舞台贴图的画布尺寸（长边固定 1280）。
+ * 贴图会被 three 铺满整个视口，尺寸若与画幅不一致就会被拉伸，
+ * 所以这里必须跟着画幅走：16:9 → 1280×720，9:16 → 720×1280，4:3 → 1280×960。
+ */
+export function stageCanvasSize(aspect?: number): { width: number; height: number } {
+  const ratio = aspect && Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
+  const long = STAGE_TEXTURE_LONG_SIDE;
+  const short = Math.max(2, Math.round(long / Math.max(ratio, 1 / ratio)));
+  return ratio >= 1 ? { width: long, height: short } : { width: short, height: long };
+}
+
 export const STAGE_SCHEME = 'stage:';
 
 /** 把预设 id 转成可存进 stageTexture 的短字符串 */
 export const stageSource = (id: string) => STAGE_SCHEME + id;
 
-/** 解析 stageTexture：是程序舞台则返回预设，否则 null */
+/** 解析 stageTexture：是程序插画则返回预设，否则 null */
 export function parseStageSource(value: string | null | undefined): StagePreset | null {
   if (!value || !value.startsWith(STAGE_SCHEME)) return null;
   const id = value.slice(STAGE_SCHEME.length);

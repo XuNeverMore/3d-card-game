@@ -12,6 +12,7 @@ import type { TextTemplateConfig } from './types';
 export type TextStyleConfig = Omit<TextTemplateConfig, 'name' | 'schemaVersion'>;
 import { transformOf, type VisualState } from '@/lib/animation/core';
 import { NORMAL_VISUAL, visualAt as templateVisualAt } from './animation';
+import { textBoxAnchor } from './anchor';
 
 export type Align = 'left' | 'center' | 'right';
 export type Direction = 'horizontal' | 'vertical';
@@ -33,6 +34,12 @@ export const ALIGN_LABELS: Record<Direction, Record<Align, { short: string; titl
 export function cssTextAlign(align: Align, direction: Direction): CSSProperties['textAlign'] {
   if (direction === 'horizontal') return align;
   return align === 'left' ? 'start' : align === 'right' ? 'end' : 'center';
+}
+
+/** 文字盒子的定位锚点：横排按左右对齐，竖排按上下对齐。 */
+export function textAnchorTransform(align: Align, direction: Direction = 'horizontal'): string {
+  const { x, y } = textBoxAnchor(align, direction);
+  return `translate(${(-x * 100).toFixed(0)}%, ${(-y * 100).toFixed(0)}%)`;
 }
 
 export function hexToRgba(hex: string, alpha: number): string {
@@ -57,7 +64,7 @@ export function textStyle(c: TextStyleConfig, unit: StyleUnit, visual: VisualSta
     position: 'absolute',
     left: `${c.x}%`,
     top: `${c.y}%`,
-    transform: transformOf(visual),
+    transform: transformOf(visual, textAnchorTransform(align, direction)),
     opacity: visual.opacity,
     fontFamily: `'${c.fontFamily}', ${c.fontId === 'noto-serif-sc' ? 'serif' : 'sans-serif'}`,
     fontStyle: c.fontVariant === 'italic' ? 'italic' : undefined,

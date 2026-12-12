@@ -27,6 +27,7 @@ import * as THREE from 'three';
 import { useSimulator } from './useSimulator';
 import { AnimationTimeline } from './AnimationTimeline';
 import { evaluate, FPS, normalizeAnimation, objects, recordingSpeed, type Patch } from './animation';
+import { stageWidthCss, aspectRatio } from './aspect';
 import { useAnimationEditor } from './useAnimationEditor';
 import { SpeedOptions } from './SpeedOptions';
 import { NumericSlider } from '../components/NumericSlider';
@@ -42,7 +43,7 @@ import { DEFAULT_SIM_STATE, type SimulatorState } from './types';
 import { SavesPage } from '../ui/SavesPage';
 import { TemplatesPage } from '../ui/TemplatesPage';
 import { toast, useToast } from '../ui/toast';
-import { parseStageSource, paintStage } from '../cards/stageArt';
+import { parseStageSource, paintStage, stageCanvasSize } from '../cards/stageArt';
 import { api } from '../api';
 import { useRouter } from 'next/navigation';
 
@@ -80,6 +81,8 @@ function mergeSimulatorState(saved: Partial<SimulatorState>): SimulatorState {
 
 export interface SimulatorProps {
   saveId?: string;
+  /** 以「编辑模板本体」模式打开：所有保存写回该模板，而不是复制到新存档 */
+  editTemplate?: boolean;
   presetTitle?: string;
   /** 初始状态（部分覆盖默认值） */
   initialState?: Partial<SimulatorState>;
@@ -95,6 +98,7 @@ export interface SimulatorProps {
 export function Simulator({
   initialState,
   saveId,
+  editTemplate = false,
   presetTitle,
   onCardClick,
   onCardDoubleClick,
@@ -172,7 +176,12 @@ export function Simulator({
     if (pending.writing) return pending.writing;
     const payload = {...destination.current, state: pending.state};
     const write = autoWrites.current.then(async () => {
-      await api.saveSimulatorSave(payload, keepalive);
+      if (editTemplate) {
+        // 编辑模板本体：直接把舞台内容写回该模板，绝不落到普通存档集合
+        await api.updateTemplate(destination.current.id, { state: pending.state });
+      } else {
+        await api.saveSimulatorSave(payload, keepalive);
+      }
       if (pendingWrite.current !== pending) return;
       pendingWrite.current = null;
       if (readBackup(backupKey)?.pendingId === pending.pendingId) writeBackup(backupKey, { state: pending.state });
@@ -184,7 +193,7 @@ export function Simulator({
     pending.writing = write;
     autoWrites.current = write;
     return write;
-  }, [backupKey]);
+  }, [backupKey, editTemplate]);
 
   const [textures,setTextures]=useState<Map<string,THREE.Texture>>(new Map());
   const textureSources=useMemo(()=>[...new Set([state.env.stageTexture,
@@ -214,19 +223,22 @@ export function Simulator({
     router.push('/');
   }, [router, persistAuto]);
 
-  /* ---------- 舞台贴图：普通 URL 加载 + 程序舞台离屏绘制 ---------- */
+  /* ---------- 舞台贴图：普通 URL 加载 + 程序插画离屏绘制 ---------- */
+  // 程序插画的贴图画布要跟当前画幅一致，否则铺满视口时会被拉伸
+  const stageAspect = aspectRatio(editor.animation.aspect);
   useEffect(()=>{
     let active=true;
     const loaded=new Map<string,THREE.Texture>();
     setTextures(new Map());
+    const { width, height } = stageCanvasSize(stageAspect);
 
     for(const source of textureSources) {
       if (source === PALACE_STAGE) continue;
       const preset=parseStageSource(source);
       if(preset) {
-        // 程序舞台：离屏 canvas 现画一张贴图
+        // 程序插画：离屏 canvas 按画幅现画一张贴图
         const canvas=document.createElement('canvas');
-        canvas.width=1280; canvas.height=720;
+        canvas.width=width; canvas.height=height;
         const ctx=canvas.getContext('2d');
         if(!ctx) continue;
         paintStage(ctx,preset,canvas.width,canvas.height,0);
@@ -247,10 +259,11 @@ export function Simulator({
       active=false;
       loaded.forEach(t=>t.dispose());
     };
-  },[sourceKey]);
+  },[sourceKey, stageAspect]);
 
   const stageFrame = capture.frame ?? editor.frame;
-  const visibleTexts = view.texts.filter(text => clipVisibleAt(text, stageFrame));
+  // space: 'world' 的文字由 3D 场景渲染（贴图文字），不再走屏幕叠加层，也不进录制合成
+  const visibleTexts = view.texts.filter(text => text.space !== 'world' && clipVisibleAt(text, stageFrame));
   const stagePreset = parseStageSource(view.env.stageTexture);
   const backgroundTexture = textures.get(view.env.stageTexture ?? '');
   useLayoutEffect(() => {
@@ -416,10 +429,21 @@ export function Simulator({
     }
   }, [dragCardId, dragToStage]);
 
-  /* ---------- 手动创建项目内 JSON 存档，首页可查看 ---------- */
+  /* ---------- 手动保存：普通模式新建项目存档；模板编辑模式写回模板本体 ---------- */
   const saveToProject = useCallback(async () => {
     setIsSavingProject(true);
     try {
+      if (editTemplate) {
+        // 编辑模板本体：不新建存档、不跳转，直接把舞台内容写回当前模板
+        await api.updateTemplate(destination.current.id, {
+          title: saveTitle.trim() || destination.current.title,
+          description: saveDescription,
+          state,
+        });
+        setAutoSaveStatus('saved');
+        toast('模板内容已保存', 'ok');
+        return;
+      }
       const record = await api.saveSimulatorSave({
         id: newSimId(),
         title: saveTitle.trim() || '舞台模拟器存档',
@@ -430,12 +454,13 @@ export function Simulator({
       setAutoSaveStatus('saved');
       router.replace('/simulator/' + encodeURIComponent(record.id));
     } catch (err) {
-      console.warn('[Simulator] 项目存档写入失败', err);
+      console.warn('[Simulator] 保存失败', err);
       setAutoSaveStatus('error');
+      toast(`保存失败：${(err as Error).message}`, 'error');
     } finally {
       setIsSavingProject(false);
     }
-  }, [state, saveTitle, saveDescription, router]);
+  }, [state, saveTitle, saveDescription, router, editTemplate]);
 
   /* ---------- 顶部标题 → 存档说明浮层（说明 + 时长等基本信息） ---------- */
   const openSaveInfo = useCallback(() => {
@@ -471,14 +496,19 @@ export function Simulator({
     const description = infoDesc.trim();
     setSavingInfo(true);
     try {
-      try {
-        await api.updateSimulatorSave(destination.current.id, { title, description });
-      } catch {
-        // 还没有任何存档记录时先落一条：说明跟着当前舞台一起写入
-        await api.saveSimulatorSave({
-          id: destination.current.id, title, description,
-          automatic: destination.current.automatic, state,
-        });
+      if (editTemplate) {
+        // 模板编辑模式：标题/说明也写回模板本体
+        await api.updateTemplate(destination.current.id, { title, description });
+      } else {
+        try {
+          await api.updateSimulatorSave(destination.current.id, { title, description });
+        } catch {
+          // 还没有任何存档记录时先落一条：说明跟着当前舞台一起写入
+          await api.saveSimulatorSave({
+            id: destination.current.id, title, description,
+            automatic: destination.current.automatic, state,
+          });
+        }
       }
       destination.current = { ...destination.current, title, description };
       setSaveTitle(title);
@@ -492,7 +522,7 @@ export function Simulator({
     } finally {
       setSavingInfo(false);
     }
-  }, [infoDesc, infoTitle, presetTitle, savingInfo, state]);
+  }, [infoDesc, infoTitle, presetTitle, savingInfo, state, editTemplate]);
 
   /* ---------- 存档说明浮层：Esc 关闭 ---------- */
   useEffect(() => {
@@ -558,11 +588,14 @@ export function Simulator({
           title="查看这份存档的说明与基本信息"
         >
           <span className="sim-title-text">{displayTitle}</span>
-          <span className="sim-title-tag">{presetTitle ? '宫殿预设' : '存档说明'}</span>
+          <span className="sim-title-tag">{editTemplate ? '✎ 模板本体' : presetTitle ? '宫殿预设' : '存档说明'}</span>
         </button>
         <span className="spacer" />
         <span className={`sim-autosave-status ${autoSaveStatus}`} role="status">
-          {presetTitle ? (autoSaveStatus === 'error' ? '本机保存失败' : '修改只保存在本机') : autoSaveStatus === 'loading' ? '自动存档准备中…' : autoSaveStatus === 'saving' ? '项目 JSON 保存中…' : autoSaveStatus === 'saved' ? '✓ 已保存到项目' : '项目存档失败'}
+          {presetTitle ? (autoSaveStatus === 'error' ? '本机保存失败' : '修改只保存在本机')
+            : editTemplate
+              ? (autoSaveStatus === 'loading' ? '模板准备中…' : autoSaveStatus === 'saving' ? '写回模板中…' : autoSaveStatus === 'saved' ? '✓ 已写回模板' : '模板保存失败')
+              : (autoSaveStatus === 'loading' ? '自动存档准备中…' : autoSaveStatus === 'saving' ? '项目 JSON 保存中…' : autoSaveStatus === 'saved' ? '✓ 已保存到项目' : '项目存档失败')}
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button
@@ -583,18 +616,20 @@ export function Simulator({
             className="btn small primary"
             onClick={() => void saveToProject()}
             disabled={isSavingProject}
-            title="将模拟器 JSON 保存到项目数据，并显示在首页存档列表"
+            title={editTemplate ? '把编辑后的舞台内容直接写回当前模板本体' : '将模拟器 JSON 保存到项目数据，并显示在首页存档列表'}
           >
-            {isSavingProject ? '保存中…' : '💾 保存到项目'}
+            {isSavingProject ? '保存中…' : editTemplate ? '💾 保存模板' : '💾 保存到项目'}
           </button>
-          <button
-            className="btn small ghost"
-            onClick={() => void saveAsTemplate()}
-            disabled={savingTemplate}
-            title="把当前舞台存为可复用模板，之后通过复制副本进行二次创作"
-          >
-            {savingTemplate ? '保存模板中…' : '存为模板'}
-          </button>
+          {!editTemplate && (
+            <button
+              className="btn small ghost"
+              onClick={() => void saveAsTemplate()}
+              disabled={savingTemplate}
+              title="把当前舞台存为可复用模板，之后通过复制副本进行二次创作"
+            >
+              {savingTemplate ? '保存模板中…' : '存为模板'}
+            </button>
+          )}
           <button
             className="btn small ghost"
             onClick={() => setShowControls((v) => !v)}
@@ -612,7 +647,7 @@ export function Simulator({
         onDragOver={(e) => e.preventDefault()}
         onDrop={handleCanvasDrop}
         style={{aspectRatio:editor.animation.aspect.replace(':',' / '),
-          width:editor.animation.aspect==='16:9'?'min(100cqw, 177.77778cqh)':'min(100cqw, 56.25cqh)',height:'auto'}}
+          width:stageWidthCss(editor.animation.aspect),height:'auto'}}
         tabIndex={-1}
       >
         {tempHydrated ? <SimulatorStage
@@ -678,6 +713,7 @@ export function Simulator({
             addManyToLibrary={addManyToLibrary}
             dragToStage={dragToStage}
             removeFromStage={removeFromStage}
+            replaceStageCard={sim.replaceStageCard}
             setScalePreset={setScalePreset}
             applyScalePreset={applyScalePreset}
             setDragCardId={setDragCardId}
@@ -690,6 +726,13 @@ export function Simulator({
             selectCards={editor.selectCards}
             spaceCards={editor.spaceCards}
             setCardsParam={editor.setCardsParam}
+            applyLayout={editor.applyLayout}
+            reflowLayout={editor.reflowLayout}
+            setAutoReflow={(value) => {
+              const layout = sim.state.layout;
+              if (layout) sim.setLayout({ ...layout, autoReflow: value });
+            }}
+            restoreLayout={editor.restoreLayout}
             selection={editor.selection}
             edit={editor.edit}
             showInspector={() => setCompactInspector(true)}
@@ -702,6 +745,8 @@ export function Simulator({
             removeText={editor.removeTextClip}
             addLayer={sim.addLayer}
             removeLayer={sim.removeLayer}
+            addGround={sim.addGround}
+            removeGround={sim.removeGround}
             addEffect={editor.addEffectClip}
             removeEffect={editor.removeEffectClip}
             setSpeed={setSpeed}
@@ -729,7 +774,7 @@ export function Simulator({
         <section className="sim-meta-dialog" role="dialog" aria-modal="true" aria-label="存档说明">
           <header className="sim-meta-head">
             <div>
-              <div className="sim-meta-kicker">{presetTitle ? '宫殿运镜预设' : destination.current.automatic ? '自动存档' : '项目存档'}</div>
+              <div className="sim-meta-kicker">{editTemplate ? '模板本体编辑' : presetTitle ? '宫殿运镜预设' : destination.current.automatic ? '自动存档' : '项目存档'}</div>
               <h2 className="sim-meta-title">{displayTitle}</h2>
             </div>
             <button className="btn small ghost" onClick={closeSaveInfo} autoFocus aria-label="关闭存档说明">关闭</button>

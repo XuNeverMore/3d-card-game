@@ -200,6 +200,29 @@
 .sim-bulk-row strong { font-weight:500; color:var(--text); font-variant-numeric:tabular-nums; }
 .sim-bulk-hint { margin:2px 0 0; font-size:10px; line-height:1.6; color:var(--text-faint); }
 
+/* 「排列」区：布局缩略图 + 参数 */
+.sim-layout-section .sim-layout-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; padding:2px 0 8px; }
+.sim-layout-chip { display:flex; flex-direction:column; align-items:center; gap:3px; padding:3px; border:1px solid var(--line); border-radius:6px; background:var(--panel-2); color:var(--text-dim); cursor:pointer; }
+.sim-layout-chip span { font-size:10px; line-height:1.2; }
+.sim-layout-chip:hover { border-color:var(--accent); color:var(--text); }
+.sim-layout-chip.on { border-color:var(--accent); background:#231c12; color:var(--accent); }
+.sim-layout-thumb { display:block; width:100%; aspect-ratio:16/9; color:currentColor; }
+.sim-layout-seg { display:flex; gap:4px; flex-wrap:wrap; }
+.sim-layout-seg button { flex:1 1 auto; padding:3px 6px; font-size:10px; line-height:16px; border:1px solid var(--line); border-radius:5px; background:var(--panel-2); color:var(--text-dim); cursor:pointer; }
+.sim-layout-seg button.on { border-color:var(--accent); color:var(--accent); background:#231c12; }
+.sim-layout-params { display:grid; gap:2px; }
+.sim-layout-params .sim-field { display:grid; gap:4px; padding:5px 0; border-top:1px solid var(--line); }
+.sim-layout-params .sim-field > span, .sim-layout-params .sim-field > label { font-size:11px; color:var(--text-dim); }
+.sim-layout-params select { width:100%; font-size:11px; padding:3px 4px; background:var(--panel-2); color:var(--text); border:1px solid var(--line); border-radius:5px; }
+.sim-layout-warn { margin:4px 0 0; padding:6px 8px 6px 18px; border-radius:5px; background:#3a2418; border:1px solid #6b3a1f; font-size:10px; line-height:1.6; color:#e6b98a; }
+.sim-layout-actions { display:flex; gap:6px; }
+.sim-layout-actions .btn { flex:1 1 0; }
+.sim-layout-status { display:grid; gap:5px; padding:2px 0 8px; }
+.sim-layout-status .sim-bulk-hint { margin:0; }
+.sim-layout-status .sim-layout-actions { padding-top:0; border-top:0; }
+.sim-layout-switch { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11px; color:var(--text-dim); }
+.sim-layout-switch input[type=checkbox] { accent-color:var(--accent); cursor:pointer; }
+
 @media (max-width: 900px) {
   .simulator { --sim-panel-width:min(245px,43vw); }
   .simulator.with-docks .sim-stage-area { right:0; }

@@ -11,6 +11,7 @@
  *   · 卡面倾角 ≤0.12rad，单卡 z 占用约 ±0.05，小于车道间距的一半。
  */
 import { store } from '../../lib/store.mjs';
+import { REF_FRAME, getLayout, resolveLayout } from '../../src/core/cardLayouts.ts';
 
 export const DECK_ID = 'deck-i6vcbo2c';          // 王忠嗣 7 张
 export const FACTION_DECK_ID = 'deck-ptzvvdtv';  // 唐代北境势力 3 张（突厥 / 吐谷浑 / 契丹）
@@ -19,19 +20,33 @@ export const FPS = 30;
 
 /* ------------------------------- 阵列 ------------------------------- */
 
-export const CY = 1.68;                              // 阵列中心高度
+export const CY = 1.68;                              // 阵列中心高度（= 基准机位的注视点）
 export const GRID_S = 0.484;                         // 阵列卡牌缩放（比 0.44 放大 10%）
-export const COLS = [-2.04, -1.02, 0, 1.02, 2.04];
-export const ROWS = [2.30, 1.06];
+export const CARD_COUNT = 10;
+
+/**
+ * 网格与扇形不再各写一份数值，直接由布局内核产出：
+ *   grid cols5 gapX1.35 gapY1.10 / fan 默认参数，fit=fixed，基准画幅（REF_FRAME）。
+ * 这样模拟器里点「网格 / 扇形」得到的就是这三个存档里的同一套位姿。
+ */
+const GRID = resolveLayout('grid', {
+  frame: REF_FRAME, count: CARD_COUNT, center: [0, CY], fit: 'fixed', baseScale: GRID_S,
+  params: { cols: 5, gapX: 1.35, gapY: 1.1 },
+}).placements;
+
+const FAN = resolveLayout('fan', {
+  frame: REF_FRAME, count: CARD_COUNT, center: [0, CY], fit: 'fixed', baseScale: getLayout('fan').baseScale,
+}).placements;
+
+/** 网格格位：列优先按 5 列铺开，索引 = row * 5 + col */
+export const COLS = [0, 1, 2, 3, 4].map((col) => GRID[col].x);
+export const ROWS = [0, 1].map((row) => GRID[row * 5].y);
 
 /* ------------------------------- 扇形 ------------------------------- */
 
-export const FAN_X = 2.55;
-export const FAN_TILT = 0.46;
-export const FAN_ARCH = 0.34;
-export const FAN_Y = 1.58;
-export const FAN_Z = 0.18;
-export const FAN_STEP = 0.042;   // 扇形里逐张前后错开（像真扇开的一叠牌），与车道同向
+export const FAN_X = Math.max(...FAN.map((q) => q.x));   // 2.55
+export const FAN_Z = FAN[0].z;                          // 0.18
+export const FAN_STEP = FAN[1].z - FAN[0].z;             // 0.042
 
 /* ----------------------------- 深度车道 ----------------------------- */
 
@@ -68,17 +83,9 @@ export const bob = (f, k, period = BOB_P, amp = BOB_A) => amp * Math.sin((2 * Ma
 
 /* ------------------------------ 扇形位姿 ------------------------------ */
 
-/** 扇形落位：fan ∈ [0, 9]，u ∈ [-1, 1] 从左到右 */
+/** 扇形落位：fan ∈ [0, 9]，u ∈ [-1, 1] 从左到右（位姿由布局内核给出） */
 export function fanPose(fan) {
-  const u = (fan - 4.5) / 4.5;
-  return {
-    x: u * FAN_X,
-    y: FAN_Y + FAN_ARCH * (1 - u * u),
-    z: FAN_Z + (fan - 4.5) * FAN_STEP,
-    rz: -u * FAN_TILT,
-    s: 0.532 - 0.022 * Math.abs(u),
-    o: 0.90 + 0.10 * (1 - Math.abs(u)),
-  };
+  return { ...FAN[fan] };
 }
 
 /* ------------------------------ 卡牌清单 ------------------------------ */

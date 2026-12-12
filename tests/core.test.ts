@@ -424,6 +424,43 @@ describe('程序插画主题', () => {
     const wash = (palette: string) => render({ series: 'ink-wash', variant: 'distant', palette, animated: true });
     expect(wash('ink').equals(wash('ember'))).toBe(false);
   });
+
+  it('舞台贴图尺寸跟着画幅走，不会被 three 拉满视口时拉伸', async () => {
+    const { stageCanvasSize } = await import('../src/cards/stageArt');
+    const ratios: Record<string, number> = { '16:9': 16 / 9, '9:16': 9 / 16, '4:3': 4 / 3, '3:4': 3 / 4 };
+    for (const [label, ratio] of Object.entries(ratios)) {
+      const { width, height } = stageCanvasSize(ratio);
+      expect(width / height, label).toBeCloseTo(ratio, 2);
+      expect(Math.max(width, height), label).toBe(1280);
+    }
+    // 缺省/非法比例回落到 16:9
+    expect(stageCanvasSize()).toEqual({ width: 1280, height: 720 });
+    expect(stageCanvasSize(Number.NaN)).toEqual({ width: 1280, height: 720 });
+  });
+
+  it('大漠流沙在竖版里抬高地平线：落日在画面中上部，前景是沙不是空天', async () => {
+    const { createCanvas } = await import('@napi-rs/canvas');
+    const { drawInkArt } = await import('../src/cards/inkArt');
+    /** 天空越接近地平线越亮，取整行平均亮度的峰值位置当「地平线」 */
+    const horizonAt = (w: number, h: number) => {
+      const canvas = createCanvas(w, h);
+      const ctx = canvas.getContext('2d');
+      drawInkArt(ctx, { series: 'desert-dunes', variant: 'default', palette: 'gold' },
+        { w, h, phase: 0.8, frame: 'scene' });
+      const data = ctx.getImageData(0, 0, w, h).data;
+      let best = -1, bestY = 0;
+      for (let y = 0; y < h; y++) {
+        let sum = 0;
+        for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; sum += data[i] + data[i + 1] + data[i + 2]; }
+        if (sum > best) { best = sum; bestY = y; }
+      }
+      return bestY / h;
+    };
+    expect(horizonAt(320, 180)).toBeGreaterThan(0.52);   // 16:9 地平线在 0.6h
+    expect(horizonAt(320, 240)).toBeGreaterThan(0.52);   // 4:3 同样留在 0.6h
+    expect(horizonAt(240, 320)).toBeLessThan(0.5);       // 3:4 收到 0.5h 左右
+    expect(horizonAt(180, 320)).toBeLessThan(0.47);      // 9:16 收到 0.45h
+  });
 });
 
 describe('卡面绘制（图为主体 / 边框盖在上面 / 简介收进 ⓘ）', () => {

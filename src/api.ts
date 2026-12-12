@@ -22,6 +22,15 @@ export const api = {
   async deleteDeck(id: string) {
     return req<{ ok: boolean }>(`/api/decks/${id}`, { method: 'DELETE' });
   },
+  /** 整副牌组的卡面打包（正面 + 去重卡背），后端渲染并压成 zip */
+  async exportDeckZip(id: string) {
+    const res = await fetch(`/api/decks/${encodeURIComponent(id)}/export`, { cache: 'no-store' });
+    if (!res.ok) {
+      const detail = await res.json().then((data) => data?.error).catch(() => null);
+      throw new Error(detail || `打包失败（HTTP ${res.status}）`);
+    }
+    return res.blob();
+  },
   async updateCardMedia(deckId: string, cardId: string, media: Pick<import('./core/schema').Card, 'portrait' | 'video'>) {
     return req<DeckRecord>(`/api/decks/${encodeURIComponent(deckId)}/cards/${encodeURIComponent(cardId)}`, {
       method: 'PATCH',
@@ -90,13 +99,13 @@ export const api = {
     return req<TemplateRecord>(`/api/templates/${encodeURIComponent(id)}`);
   },
   /** 从一份模拟器 state 创建模板，或把已有存档升级为模板 */
-  async createTemplate(body: { title?: string; state?: unknown; fromSaveId?: string; folder?: string }) {
-    return req<{ id: string; title: string; updatedAt: string }>('/api/templates', {
+  async createTemplate(body: { title?: string; description?: string; state?: unknown; fromSaveId?: string; folder?: string }) {
+    return req<{ id: string; title: string; description: string; updatedAt: string }>('/api/templates', {
       method: 'POST', body: JSON.stringify(body),
     });
   },
-  async updateTemplate(id: string, patch: { title?: string; folder?: string; state?: unknown }) {
-    return req<{ id: string; title: string; updatedAt: string }>(`/api/templates/${encodeURIComponent(id)}`, {
+  async updateTemplate(id: string, patch: { title?: string; description?: string; folder?: string; state?: unknown }) {
+    return req<{ id: string; title: string; description: string; updatedAt: string }>(`/api/templates/${encodeURIComponent(id)}`, {
       method: 'PATCH', body: JSON.stringify(patch),
     });
   },

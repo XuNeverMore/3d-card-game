@@ -19,6 +19,7 @@ function Workspace() {
   return createElement(SimulatorControls, {
     ...sim, state: editor.view, selection: editor.selection, select: editor.select, edit: editor.edit,
     selectCards: editor.selectCards, spaceCards: editor.spaceCards, setCardsParam: editor.setCardsParam,
+    applyLayout: editor.applyLayout, reflowLayout: editor.reflowLayout, setAutoReflow: () => {}, restoreLayout: editor.restoreLayout,
     setEnv: patch => editor.edit('env', patch), showInspector: () => {}, saveTitle: '', setSaveTitle: () => {},
     setDragCardId: () => {}, loadLibrary: () => {}, importingFromLibrary: false, libraryDecks: [], libraryError: null,
     onReplayCardEffect: editor.replayEffect,
@@ -40,7 +41,7 @@ it('已有宫殿存档定位到混合布景，地形列表单独展示', () => {
   expect(edit).toHaveBeenCalledWith({stageTexture:'set:palace-court'});
 });
 
-it('恢复混合存档并在地形和程序绘景间切换，天气与时段独立保留', () => {
+it('恢复混合存档并在地形和程序插画间切换，天气与时段独立保留', () => {
   render(createElement(Workspace));
   expect(screen.getByRole('button', { name: /^水墨远山\s*动态$/ }).getAttribute('aria-pressed')).toBe('true');
   tab('地形');
@@ -52,7 +53,7 @@ it('恢复混合存档并在地形和程序绘景间切换，天气与时段独�
   fireEvent.change(screen.getByRole('combobox', { name: '时间' }), { target: { value: 'dusk' } });
   tab('舞台');
   expect(button('江岸').getAttribute('aria-pressed')).toBe('true');
-  tab('程序绘景');
+  tab('程序插画');
   fireEvent.click(button('宫阙雪夜'));
   tab('时间');
   expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('dusk');

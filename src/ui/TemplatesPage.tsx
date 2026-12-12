@@ -32,7 +32,22 @@ export function TemplatesPage({ onPickSave, onClose, embedded = false }: Templat
   const [folder, setFolder] = useState('全部');
   const [busy, setBusy] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [editing, setEditing] = useState<TemplateSummary | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
   const toasts = useToast((s) => s.items);
+
+  // 点击卡片外关闭「更多」弹层
+  useEffect(() => {
+    if (!menuFor) return;
+    const close = (event: PointerEvent) => {
+      if (!(event.target as HTMLElement | null)?.closest('.template-more-wrap')) setMenuFor(null);
+    };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [menuFor]);
 
   const refresh = async () => {
     try {
@@ -74,8 +89,40 @@ export function TemplatesPage({ onPickSave, onClose, embedded = false }: Templat
     }
   };
 
+  /** 进入模拟器编辑模板本体：舞台内容直接写回该模板（与「载入副本」的复制流程不同） */
+  const enterEditor = (t: TemplateSummary) => {
+    if (busy) return;
+    router.push('/simulator/template/' + encodeURIComponent(t.id));
+  };
+
+  /** 打开编辑弹窗：只改名称与简介，不动舞台 state */
+  const openEdit = (t: TemplateSummary) => {
+    setMenuFor(null);
+    setEditing(t);
+    setEditTitle(t.title);
+    setEditDesc(t.description || '');
+  };
+
+  const saveEdit = async () => {
+    if (!editing || savingEdit) return;
+    const title = editTitle.trim();
+    if (!title) { toast('名称不能为空', 'error'); return; }
+    setSavingEdit(true);
+    try {
+      await api.updateTemplate(editing.id, { title, description: editDesc.trim() });
+      toast('模板已更新', 'ok');
+      setEditing(null);
+      void refresh();
+    } catch (err) {
+      toast(`保存失败：${(err as Error).message}`, 'error');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   /** 假删除：二次确认后移入回收站 */
   const remove = async (t: TemplateSummary) => {
+    setMenuFor(null);
     if (busy) return;
     if (!confirm(`把模板「${t.title}」移入回收站？模板本体不会被删除，可在回收站还原。`)) return;
     setBusy(t.id);
@@ -212,8 +259,29 @@ export function TemplatesPage({ onPickSave, onClose, embedded = false }: Templat
                 <div className="template-item-head">
                   <span className="template-item-glyph" aria-hidden="true">✧</span>
                   <span className="template-item-title" title={t.title}>{t.title}</span>
+                  {view === 'active' && (
+                    <div className="template-more-wrap">
+                      <button
+                        type="button"
+                        className="template-more"
+                        aria-label={`更多操作：${t.title}`}
+                        aria-haspopup="menu"
+                        aria-expanded={menuFor === t.id}
+                        title="更多操作"
+                        onClick={() => setMenuFor(menuFor === t.id ? null : t.id)}
+                      >⋮</button>
+                      {menuFor === t.id && (
+                        <div className="template-popup" role="menu">
+                          <button type="button" role="menuitem" onClick={() => openEdit(t)}>编辑</button>
+                          <button type="button" role="menuitem" className="danger" disabled={busy === t.id}
+                            onClick={() => void remove(t)}>删除</button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
                 {t.folder && <span className="template-item-folder">{t.folder}</span>}
+                {t.description && <p className="template-item-desc" title={t.description}>{t.description}</p>}
                 <div className="template-item-meta">
                   <span>{t.cardCount} 张卡</span>
                   <span>{new Date(t.updatedAt).toLocaleString('zh-CN', { hour12: false }).slice(0, 16)}</span>
@@ -224,7 +292,14 @@ export function TemplatesPage({ onPickSave, onClose, embedded = false }: Templat
                       <button className="btn small primary" disabled={busy === t.id} onClick={() => void loadCopy(t)}>
                         {busy === t.id ? '复制中…' : '载入副本'}
                       </button>
-                      <button className="btn small danger" disabled={busy === t.id} onClick={() => void remove(t)}>删除</button>
+                      <button
+                        type="button"
+                        className="template-item-edit"
+                        aria-label={`编辑模板内容：${t.title}`}
+                        title="进入模拟器编辑模板的舞台内容（直接写回模板本体）"
+                        disabled={busy === t.id}
+                        onClick={() => enterEditor(t)}
+                      >✎</button>
                     </>
                   ) : (
                     <>
@@ -238,6 +313,39 @@ export function TemplatesPage({ onPickSave, onClose, embedded = false }: Templat
           </div>
         )}
       </div>
+
+      {editing && (
+        <div className="tpl-edit-mask" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !savingEdit) setEditing(null);
+        }}>
+          <section className="tpl-edit-dialog" role="dialog" aria-modal="true" aria-label="编辑模板">
+            <div className="modal-head">
+              <h2 className="modal-title">编辑模板</h2>
+              <button className="btn small ghost" disabled={savingEdit} onClick={() => setEditing(null)} aria-label="关闭">关闭</button>
+            </div>
+            <div className="tpl-edit-body">
+              <label className="tpl-edit-field">
+                <span>名称</span>
+                <input value={editTitle} maxLength={120} autoFocus
+                  onChange={(e) => setEditTitle(e.target.value)} placeholder="模板名称" />
+              </label>
+              <label className="tpl-edit-field">
+                <span>简介</span>
+                <textarea value={editDesc} maxLength={500} rows={5}
+                  onChange={(e) => setEditDesc(e.target.value)} placeholder="这个模板适合做什么？可用于哪些场景？" />
+                <small>{editDesc.length} / 500</small>
+              </label>
+              <p className="tpl-edit-hint">只修改名称与简介，舞台内容保持原样；已复制出的副本不会受影响。</p>
+            </div>
+            <div className="tpl-edit-actions">
+              <button className="btn small ghost" disabled={savingEdit} onClick={() => setEditing(null)}>取消</button>
+              <button className="btn small primary" disabled={savingEdit} onClick={() => void saveEdit()}>
+                {savingEdit ? '保存中…' : '保存'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       <div className="toast-wrap">{toasts.map((item) => <div className="toast" key={item.id}>{item.text}</div>)}</div>
     </>

@@ -17,14 +17,8 @@ import { mulberry32 } from '../core/random';
 import { auraNoise } from '../fx/auraNoise';
 import { CARD_FX_DEFAULT_COLOR, SAND_SWEEP_ID } from '../fx/catalog';
 import { colorParam, numParam, type FxParamValues } from '../fx/params';
+import { SAND_CYCLE, SAND_MAX_LIFE, SAND_SWEEP_SEC } from '../fx/duration';
 import { CardEffectTime, FrameBusContext } from './bus';
-
-/** 风蚀前缘从左扫到右的时长（秒） */
-const SWEEP_SEC = 5.0;
-/** 单粒最长寿命（秒），足够飞出右侧画缘 */
-const MAX_LIFE = 2.9;
-/** 一轮循环时长：扫完 + 最后一批沙粒飞尽 + 余量 */
-const CYCLE = SWEEP_SEC + MAX_LIFE + 0.5;
 
 /** 卡面与沙粒共用的风蚀场：以横向为主，叠噪声毛边，上缘略早松动。 */
 const sandField = `
@@ -53,7 +47,7 @@ const grainVertex = `
   void main() {
     vec2 source = position.xy / vec2(${CARD_WORLD_W.toFixed(6)}, ${CARD_WORLD_H.toFixed(6)}) + 0.5;
     float rel = sandRelease(source);
-    float age = uTime - rel * ${SWEEP_SEC.toFixed(4)};
+    float age = uTime - rel * ${SAND_SWEEP_SEC.toFixed(4)};
     float life = uMaxLife * mix(0.82, 1.0, aSeed.x);
     if (age < 0.0 || age > life) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -152,7 +146,7 @@ export function SandSweptCard({ front, back, paused, opacity, params, unlit }: {
   const sandColor = useMemo(() => new THREE.Color(sandHex), [sandHex]);
 
   const uniforms = useMemo(() => ({
-    uTime: { value: 0 }, uMaxLife: { value: MAX_LIFE },
+    uTime: { value: 0 }, uMaxLife: { value: SAND_MAX_LIFE },
     uFront: { value: front }, uBack: { value: back },
     uSandColor: { value: sandColor },
     uWind: { value: windStrength }, uSize: { value: grainSize },
@@ -191,9 +185,9 @@ export function SandSweptCard({ front, back, paused, opacity, params, unlit }: {
 
   useFrame((_, dt) => {
     // 速度只缩放特效自身的时间推进，不影响时间轴与其他卡牌。
-    if (time !== undefined) elapsed.current = (time * speed) % CYCLE;
-    else if (!paused) elapsed.current = (elapsed.current + (bus.delta ?? dt) * speed) % CYCLE;
-    sweep.current = Math.min(1, elapsed.current / SWEEP_SEC);
+    if (time !== undefined) elapsed.current = (time * speed) % SAND_CYCLE;
+    else if (!paused) elapsed.current = (elapsed.current + (bus.delta ?? dt) * speed) % SAND_CYCLE;
+    sweep.current = Math.min(1, elapsed.current / SAND_SWEEP_SEC);
     uSweepUniform.value = sweep.current;
     // 必须改 shaderMaterial 实例上的 uniform（项目里 ArcLightSlash/DissolveParticles
     // 都是这个模式）；改闭包里的 uniforms 对象 R3F 不会同步到 GPU。

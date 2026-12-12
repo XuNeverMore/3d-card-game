@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { changeKey, emptyAnimation, evaluate, normalizeAnimation, putKey, type Animation } from '../src/simulator/animation';
+import { ASPECTS, aspectRatio, parseAspect, stageWidthCss, videoSize } from '../src/simulator/aspect';
+import { layoutFrame } from '../src/core/cardLayouts';
 import { DEFAULT_SIM_STATE, DEFAULT_SIM_TEXT, type SimCard, type SimulatorState } from '../src/simulator/types';
 import { simulatorReducer } from '../src/simulator/useSimulator';
 
@@ -65,5 +67,36 @@ describe('模拟器动画存档与求值', () => {
     const next=simulatorReducer(state({...a,excluded:['card:a','card:b']}),{type:'REMOVE_FROM_STAGE',id:'a'});
     expect(next.animation?.tracks.map(t=>t.target)).toEqual(['camera']);
     expect(next.animation?.excluded).toEqual(['card:b']);
+  });
+});
+
+describe('模拟器画幅（16:9 / 9:16 / 4:3 / 3:4）', () => {
+  it('比例、录制尺寸与舞台框同源，未知画幅回落到 16:9', () => {
+    expect(ASPECTS).toEqual(['16:9', '9:16', '4:3', '3:4']);
+    expect(aspectRatio('4:3')).toBeCloseTo(4 / 3);
+    expect(aspectRatio('3:4')).toBeCloseTo(3 / 4);
+    expect(aspectRatio('9:16')).toBeCloseTo(9 / 16);
+    expect(aspectRatio('21:9')).toBeCloseTo(16 / 9);
+    expect(videoSize('16:9')).toEqual([1920, 1080]);
+    expect(videoSize('4:3')).toEqual([1440, 1080]);
+    expect(videoSize('3:4')).toEqual([1080, 1440]);
+    expect(videoSize('9:16')).toEqual([1080, 1920]);
+    // 舞台框：宽度 = min(100cqw, 比例 × 100cqh)
+    expect(stageWidthCss('16:9')).toBe('min(100cqw, 177.7778cqh)');
+    expect(stageWidthCss('9:16')).toBe('min(100cqw, 56.2500cqh)');
+    expect(stageWidthCss('4:3')).toBe('min(100cqw, 133.3333cqh)');
+    expect(stageWidthCss('3:4')).toBe('min(100cqw, 75.0000cqh)');
+    expect(parseAspect('21:9')).toBe('16:9');
+  });
+
+  it('存档里的新画幅能原样读回，读档后取景框跟着换', () => {
+    for (const aspect of ['4:3', '3:4'] as const) {
+      const restored = normalizeAnimation({ ...state(), animation: { ...emptyAnimation(), aspect } });
+      expect(restored.aspect).toBe(aspect);
+    }
+    const wide = layoutFrame({ px: 0, py: 1.68, pz: 7.6, tx: 0, ty: 1.68, tz: 0, fov: 33.7 }, aspectRatio('4:3'), 0.94);
+    const tall = layoutFrame({ px: 0, py: 1.68, pz: 7.6, tx: 0, ty: 1.68, tz: 0, fov: 33.7 }, aspectRatio('3:4'), 0.94);
+    expect(tall.safeHalfW).toBeLessThan(wide.safeHalfW);
+    expect(tall.safeHalfH).toBeCloseTo(wide.safeHalfH);
   });
 });

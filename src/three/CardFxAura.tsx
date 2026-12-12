@@ -8,7 +8,7 @@ import { useContext, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CardEffectTime, FrameBusContext } from './bus';
-import { ARC_LIGHT_ID, BURN_AWAY_ID, DEVOUR_ID, isFlameFx, type ExitFxId, type FlameFxId, type CardFxId } from '../fx/catalog';
+import { ARC_LIGHT_ID, BURN_AWAY_ID, DEVOUR_ID, FLOAT_ID, isFlameFx, type ExitFxId, type FlameFxId, type CardFxId } from '../fx/catalog';
 import { numParam, type FxParamValues } from '../fx/params';
 import { AuraFlames } from './AuraFlames';
 import { CARD_WORLD_H, CARD_WORLD_W, CARD_THICKNESS } from '../core/cardMetrics';
@@ -18,7 +18,7 @@ const HALF_W = CARD_WORLD_W / 2;
 const HALF_H = CARD_WORLD_H / 2;
 
 type FxLook = { colors: [string, string]; spread: number; speed: number; size: [number, number] };
-type AuraFxId = Exclude<CardFxId, typeof BURN_AWAY_ID | typeof DEVOUR_ID | typeof ARC_LIGHT_ID | ExitFxId>;
+type AuraFxId = Exclude<CardFxId, typeof BURN_AWAY_ID | typeof DEVOUR_ID | typeof ARC_LIGHT_ID | typeof FLOAT_ID | ExitFxId>;
 type ParticleFxId = Exclude<AuraFxId, FlameFxId>;
 const LOOKS: Record<ParticleFxId, FxLook> = {
   'focus-detail': { colors: ['#ffe4a0', '#fff7d9'], spread: 0.22, speed: 0.42, size: [2.2, 4.4] },

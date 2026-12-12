@@ -30,10 +30,11 @@ function renderControls(state: SimulatorState) {
   render(createElement(SimulatorControls, {
     state,
     setCard: vi.fn(),
-    addManyToLibrary: noop, dragToStage: noop, removeFromStage: noop,
+    addManyToLibrary: noop, dragToStage: noop, removeFromStage: noop, replaceStageCard: noop,
     setScalePreset: noop, applyScalePreset: noop, setDragCardId: noop,
     loadLibrary: noop, importingFromLibrary: false, libraryDecks: [], libraryError: null,
     addCard: () => 'x', selection: 'env', select: noop, selectCards, spaceCards, setCardsParam,
+    applyLayout: () => null, reflowLayout: () => null, setAutoReflow: noop, restoreLayout: noop,
     edit: noop, showInspector: noop,
     saveTitle: '', setSaveTitle: noop, setEnv: noop, setCamera: noop,
     addText: () => 'x', removeText: noop, addLayer: () => 'x', removeLayer: noop,

@@ -1,8 +1,27 @@
+import { z } from 'zod';
 import { INK_SERIES } from '../cards/inkArt';
+import { LAYOUT_BUILDERS, LAYOUT_FAMILIES } from '../core/cardLayouts';
+import { layoutCatalog, MAX_CUSTOM_LAYOUTS, type CustomLayout } from '../core/layoutCatalog';
 import { CARD_KIND_META } from '../core/schema';
+import { layoutStateSchema, MAX_LAYOUT_PARAMS } from '../core/layoutState';
 import { FX_CATALOG } from '../fx/catalog';
-import { ASPECTS, CURVES, FPS, SPEED_PRESETS, fields } from './animation';
+import { ASPECTS, ASPECT_META, CURVES, FPS, SPEED_PRESETS, fields } from './animation';
 import { DEFAULT_SIM_STATE, DEFAULT_SIM_TEXT, type SimulatorState } from './types';
+
+/**
+ * 非关键帧的状态字段（文档 §9 的 `fields.layout`）。
+ * 刻意不放进 `targets`：layout 不是可打关键帧的对象，混进去会让
+ * saveJsonSchema 生成 `layout:*` 轨道、validateSave 也把它当动画对象。
+ * schema 与 `validateSave` 共用同一个 zod 定义，规则只有一份。
+ */
+export const stateFields = {
+  layout: {
+    path: 'state.layout', optional: true, source: 'src/core/layoutState.ts',
+    description: '当前排列布局：只记 id / builder / params / order，不存卡牌坐标；旧存档可省略',
+    builders: LAYOUT_BUILDERS, maxParams: MAX_LAYOUT_PARAMS,
+    schema: z.toJSONSchema(layoutStateSchema, { target: 'draft-2020-12', io: 'input' }),
+  },
+};
 
 export const simulatorApi = '/api/simulator';
 export const targetPatterns: Record<string, string> = {
@@ -22,9 +41,11 @@ const units: Record<string, string> = {
   'text.textBgPadding': 'percentOfShortEdge', 'text.textBgRadius': 'percentOfShortEdge',
   'card.s': 'scaleFactor', 'card.o': 'fraction', 'text.opacity': 'fraction',
   'effect.strength': 'fraction', 'env.stageTextureMix': 'fraction', 'env.cameraFillIntensity':'lightIntensity', 'env.exposureEV':'EV',
+  'env.stageBlur':'pixelsAt1080p',
 };
 
-export function capabilities() {
+/** custom 由调用方（HTTP 路由 / 手册页）从 store 传入，保持 capabilities 本身无 Node 依赖 */
+export function capabilities(custom: CustomLayout[] = []) {
   const targets = Object.fromEntries(Object.entries(fields).map(([kind, props]) => [kind, {
     target: targetPatterns[kind], source: sources[kind],
     properties: Object.fromEntries(Object.entries(props).map(([name, field]) => [name, {
@@ -58,6 +79,16 @@ export function capabilities() {
       identity: '轨道由 target 和 property 唯一标识，同一轨道每个 frame 只有一个值。对象引用使用舞台实例 id。',
     },
     targets,
+    stateFields,
+    /** 排列布局目录：与 targets 同构，手册据此自动生成参数表（文档 §8.3） */
+    layouts: {
+      path: simulatorApi + '/layouts',
+      resolve: { method: 'POST', path: simulatorApi + '/layouts/resolve' },
+      apply: { method: 'POST', path: simulatorApi + '/layouts/apply' },
+      families: LAYOUT_FAMILIES,
+      quota: MAX_CUSTOM_LAYOUTS,
+      catalog: layoutCatalog(custom),
+    },
     catalogs: {
       cardKinds: CARD_KIND_META,
       effects: FX_CATALOG.map(({ id, label, group, detail, symbolism, scene }) => ({ id, label, group, detail, symbolism, scene })),
@@ -66,7 +97,7 @@ export function capabilities() {
     recording: { excluded: 'state.animation.excluded', defaultExcluded: [], alwaysIncluded: ['camera'],
       speed: {path:'state.animation.recordingSpeed', presets:SPEED_PRESETS, default:'跟随播放倍速，播放倍速为零时按 1× 录制'},
       selectable: ['env', 'card:<id>', 'text:<id>', 'effect:<id>'], fps: FPS,
-      sizes: { '16:9': [1920,1080], '9:16': [1080,1920] }, action: '在模拟器中点击「录制动画」' },
+      sizes: Object.fromEntries(ASPECTS.map(a => [a, ASPECT_META[a].size])), action: '在模拟器中点击「录制动画」' },
   };
 }
 

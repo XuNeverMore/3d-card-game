@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { Canvas } from '@react-three/fiber';
 import { SceneSimulator } from '../../simulator/SceneSimulator';
 import { DEFAULT_SIM_STATE, type SimulatorState } from '../../simulator/types';
+import { aspectRatio, type Aspect } from '../../simulator/aspect';
 import type { TextTemplateConfig } from '@/lib/text-template/types';
 import { textStyle } from '@/lib/text-template/textStyle';
 import { visualAt } from '@/lib/text-template/animation';
@@ -37,7 +38,7 @@ export function bgValue(mode: PreviewBgMode, color: string): string {
 interface Props {
   config: TextTemplateConfig;
   time: number;
-  aspect: '16:9' | '9:16';
+  aspect: Aspect;
   bg: PreviewBgMode;
   bgColor: string;
   onMove: (x: number, y: number) => void;
@@ -99,7 +100,7 @@ export function MiniSimPreview({ config, time, aspect, bg, bgColor, onMove }: Pr
         className="te-preview-stage"
         style={{
           aspectRatio: aspect.replace(':', ' / '),
-          maxWidth: aspect === '9:16' ? 'min(100%, 300px)' : 'min(100%, 640px)',
+          maxWidth: aspectRatio(aspect) < 1 ? 'min(100%, 300px)' : 'min(100%, 640px)',
           maxHeight: 'min(58vh, 540px)',
         }}
       >

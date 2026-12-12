@@ -84,7 +84,7 @@ it('删除特效先弹二次确认浮层，取消不删、确认才从库里摘�
   await waitFor(() => expect(screen.queryByRole('button', { name: /^放大查看介绍/ })).toBeNull());
   expect(screen.queryByRole('dialog', { name: '删除特效' })).toBeNull();
   expect(screen.getByRole('heading', { name: '沙化' })).toBeTruthy();
-  expect(stage().state.cards[0].cardFx).toBe('sand-sweep');
+  expect(stage().state.cards[0].cardSingleFx?.id).toBe('sand-sweep');
   // 顶部出现回收站入口
   expect(screen.getByRole('button', { name: /已删除 1 · 恢复/ })).toBeTruthy();
 });

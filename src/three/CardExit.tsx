@@ -7,15 +7,11 @@ import { mirrorGeometry, mirrorVertex, moveMirrorShard } from '../fx/mirrorGeome
 import { exitShader } from '../fx/exitShaders';
 import { exitProgress } from '../fx/exitStages';
 import type { FxParamValues } from '../fx/params';
+import { numParam } from '../fx/params';
+import { cardFxDuration, EXIT_DURATIONS } from '../fx/duration';
 import { CardEffectTime, FrameBusContext } from './bus';
 import { getCardSealRect } from './cardTexture';
 import { DissolveParticles } from './DissolveParticles';
-
-const durations: Record<ExitFxId, number> = {
-  'particle-dissolve': 4.6,
-  'ink-fade': 6.8, 'lamp-out': 6.2, 'ebbing-tide': 6.4, 'falling-star': 5.8, 'snapped-strings': 5.0,
-  shatter: 4.8, 'blade-cut': 3.0,
-};
 
 type Props = {
   unlit?: boolean;
@@ -29,6 +25,8 @@ export function CardExit({ effect, front, back, name, styleId, paused, opacity, 
   const time = useContext(CardEffectTime);
   const phase = useMemo(() => ({ value: 0 }), []);
   const elapsed = useRef(0);
+  const speed = numParam(params, 'speed', 1);
+  const cycle = cardFxDuration(effect, params);
   const mirror = useMemo(() => effect === 'shatter' ? mirrorGeometry() : null, [effect]);
   useEffect(() => () => mirror?.dispose(), [mirror]);
   const plane = useRef<THREE.BufferGeometry>(null);
@@ -45,8 +43,8 @@ export function CardExit({ effect, front, back, name, styleId, paused, opacity, 
   useFrame((_, dt) => {
     // 速度倍率只缩放退场动画自身的时间，不影响时间轴。
     if (time !== undefined) elapsed.current = time;
-    else if (!paused && phase.value < 1) elapsed.current += (bus.delta ?? dt);
-    phase.value = exitProgress(effect, elapsed.current / durations[effect], params);
+    else if (!paused) elapsed.current += bus.delta ?? dt;
+    phase.value = exitProgress(effect, (elapsed.current % cycle) * speed / EXIT_DURATIONS[effect], params);
     plane.current?.setDrawRange(0, phase.value === 1 ? 0 : Infinity);
   }, -1);
 

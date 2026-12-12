@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode, type ComponentProps, type RefObject } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Card, PaletteId } from '../core/schema';
@@ -11,12 +11,14 @@ import { CARD_W, CARD_H } from '../core/layout';
 import { CARD_THICKNESS, CARD_CORNER_RATIO } from '../core/cardMetrics';
 import { PALETTE_META } from '../core/schema';
 import { makeGlowCanvas, GLOW_BAND } from './glowEdge';
-import { FrameBusContext } from './bus';
+import { CardEffectTime, FrameBusContext } from './bus';
 import { cardSize, drawCard } from '../cards/cardArt';
 import { transport } from '../player';
 import { useStudio } from '../store';
-import { ARC_LIGHT_ID, BURN_AWAY_ID, DEVOUR_ID, SAND_SWEEP_ID, isExitFx, type CardFxId } from '../fx/catalog';
-import { explicitFxParams, resolveFxParams, type FxParamValues } from '../fx/params';
+import { ARC_LIGHT_ID, BURN_AWAY_ID, DEVOUR_ID, FLOAT_ID, SAND_SWEEP_ID, isExitFx, type CardFxId } from '../fx/catalog';
+import { explicitFxParams, numParam, type FxParamValues } from '../fx/params';
+import type { Defaults } from '../fx/fxDefaults';
+import { createFloatPhase, floatOffset, floatPhaseAt } from '../fx/float';
 import { useFxDefaults } from '../fx/fxDefaults';
 import { CardExit } from './CardExit';
 import { DevouredCard } from './DevouredCard';
@@ -24,12 +26,47 @@ import { BurningCard } from './BurningCard';
 import { CardFxAura } from './CardFxAura';
 import { ArcLightSlash } from './ArcLightSlash';
 import { SandSweptCard } from './SandSweptCard';
+import { bindingActive, bindingParams, cardFxBindings, type CardFxBinding } from '../fx/cardFx';
 
 const W = CARD_W;
 const H = CARD_H;
 const THICK = CARD_THICKNESS;
 /** 各向异性上限：近看/斜看卡面时，斜向的边框与印章字才不会被 mipmap 糊成一片 */
 const MAX_ANISO = 16;
+
+// Three.js 的射线拾取会遍历隐藏物体，卡面切换时只让当前可见的网格响应。
+function raycastBody(this: THREE.Mesh, ray: THREE.Raycaster, hits: THREE.Intersection[]) {
+  if (this.visible) THREE.Mesh.prototype.raycast.call(this, ray, hits);
+}
+function raycastTimedGroup(this: THREE.Group) { return this.visible; }
+
+/** 每个特效独立计时：时间轴用 CardEffectTime，自由预览用本地时钟。 */
+function useBindingPlayback(binding: CardFxBinding | undefined, defaults: Defaults, paused: boolean) {
+  const bus = useContext(FrameBusContext);
+  const timelineTime = useContext(CardEffectTime);
+  const state = useRef({ age: 0, active: true });
+  useFrame((_, dt) => {
+    if (!binding) { state.current = { age: 0, active: false }; return; }
+    if (timelineTime !== undefined) state.current.age = timelineTime;
+    else if (!paused) state.current.age += bus.delta ?? dt;
+    state.current.active = bindingActive(binding, state.current.age, defaults);
+  }, -1);
+  return state;
+}
+
+function TimedFx({ binding, defaults, paused, replacedBody, children }: {
+  binding: CardFxBinding; defaults: Defaults; paused: boolean; children: ReactNode;
+  replacedBody?: RefObject<THREE.Mesh | null>;
+}) {
+  const group = useRef<THREE.Group>(null);
+  const playback = useBindingPlayback(binding, defaults, paused);
+  useFrame(() => {
+    const { active } = playback.current;
+    if (group.current) group.current.visible = active;
+    if (replacedBody?.current) replacedBody.current.visible = !active;
+  });
+  return <group ref={group} raycast={raycastTimedGroup}>{children}</group>;
+}
 
 interface CardMeshProps {
   card: Card;
@@ -38,8 +75,10 @@ interface CardMeshProps {
   /** 是否显示卡牌外侧的荧光叠加层；模拟器可关闭，避免出现附着的半透明区域 */
   showGlow?: boolean;
   unlit?: boolean;
-  /** 独立的卡牌自身特效，来自 src/fx/catalog.ts 的 CARD_FX */
+  /** 旧版单特效字段；新数据使用 cardLoopFx / cardSingleFx。 */
   cardFx?: CardFxId;
+  cardLoopFx?: CardFxBinding[];
+  cardSingleFx?: CardFxBinding;
   cardFxPaused?: boolean;
   cardFxOpacity?: number;
   /** 卡牌特效速度倍率（1 = 原速） */
@@ -60,24 +99,28 @@ interface CardMeshProps {
   focusPose: { x: number; y: number; z: number; rx: number; ry: number; s: number; glow: number } | null;
 }
 
-export function CardMesh({ card, instanceId, showGlow = true, unlit = false, cardFx, cardFxPaused = false, cardFxOpacity = 1, cardFxSpeed = 1, cardFxColor, cardFxParams, cardFxReplayKey, palette, hovered, selected, onHover, onSelect, onInfo, focusPose }: CardMeshProps) {
+export function CardMesh({ card, instanceId, showGlow = true, unlit = false, cardFx, cardLoopFx, cardSingleFx, cardFxPaused = false, cardFxOpacity = 1, cardFxSpeed = 1, cardFxColor, cardFxParams, cardFxReplayKey, palette, hovered, selected, onHover, onSelect, onInfo, focusPose }: CardMeshProps) {
   const frameBus = useContext(FrameBusContext);
   const savedFxDefaults = useFxDefaults();
-  const exitFx = cardFx && isExitFx(cardFx) ? cardFx : undefined;
-  const sandSweep = cardFx === SAND_SWEEP_ID;
-  // 最终参数：卡片显式值 > 旧的单字段（速度/颜色）> 用户保存的默认值 > 参数表默认值。
-  // 旧存档只有 cardFxSpeed/cardFxColor，这里并进同一套参数，渲染组件无需再分支。
-  const fxParams = useMemo<FxParamValues>(() => {
-    if (!cardFx) return {};
-    const explicit = explicitFxParams(cardFxParams, cardFxSpeed, cardFxColor);
-    return resolveFxParams(cardFx, explicit, savedFxDefaults);
-  }, [cardFx, cardFxParams, cardFxSpeed, cardFxColor, savedFxDefaults]);
-  // 退场与沙化都要替换卡面本体：由各自的组件提供几何与材质
-  const replacesBody = Boolean(exitFx) || sandSweep;
+  const bindings = useMemo(() => cardFxBindings({ cardFx, cardFxParams: explicitFxParams(cardFxParams, cardFxSpeed, cardFxColor), cardLoopFx, cardSingleFx }), [cardFx, cardFxParams, cardFxSpeed, cardFxColor, cardLoopFx, cardSingleFx]);
+  const loops = bindings.loops;
+  const single = bindings.single;
+  const singleId = single?.id;
+  const exitFx = singleId && isExitFx(singleId) ? singleId : undefined;
+  const sandSweep = singleId === SAND_SWEEP_ID;
+  const floatBinding = loops.find((binding) => binding.id === FLOAT_ID);
+  const floatParams = useMemo(() => floatBinding ? bindingParams(floatBinding, savedFxDefaults) : {}, [floatBinding, savedFxDefaults]);
+  const singleParams = useMemo(() => single ? bindingParams(single, savedFxDefaults) : {}, [single, savedFxDefaults]);
+  // 退场与沙化都要替换卡面本体；单次特效播完后自动恢复原卡面。
+  const replacesBody = Boolean(exitFx || sandSweep || singleId === BURN_AWAY_ID || singleId === DEVOUR_ID);
+  const bodyMesh = useRef<THREE.Mesh>(null);
+  const floatPlayback = useBindingPlayback(floatBinding, savedFxDefaults, cardFxPaused);
   const group = useRef<THREE.Group>(null);
   // 讲解位姿也要插值，否则从时间轴切到讲解的瞬间卡片会瞬移
   const focused = useRef({ active: false, t: 0 });
   const glowRef = useRef<THREE.Mesh>(null);
+  // 「上下浮动」的相位与权重：切换特效时幅度渐入渐出，改速率不跳相
+  const float = useRef({ ...createFloatPhase(), weight: 0 });
   const [portraitTick, setPortraitTick] = useState(0);
   // 图片素材（立绘 / 装饰）异步加载完成后触发重画
   const [artTick, setArtTick] = useState(0);
@@ -329,6 +372,16 @@ export function CardMesh({ card, instanceId, showGlow = true, unlit = false, car
     const s = view.s + (ts - view.s) * k;
     g.scale.setScalar(s);
 
+    // 卡牌自身的「上下浮动」：叠加在时间轴位姿之上，幅度/速率来自特效参数。
+    // 相位推进见 fx/float.ts：改速率不跳相，时间轴跳转按绝对时间重建，保证同一帧同一姿态。
+    const fl = float.current;
+    fl.weight += ((floatPlayback.current.active ? 1 : 0) - fl.weight) * Math.min(1, dt * 6);
+    if (fl.weight > 0.001) {
+      fl.phase = floatPhaseAt(fl, st.time, numParam(floatParams, 'speed', 1));
+      g.position.y += floatOffset(fl.phase, numParam(floatParams, 'amplitude', 0.12), fl.weight);
+    }
+    fl.time = st.time;
+
     // 悬停/选中时轻微抬起
     const hoverLift = hovered ? 0.12 : 0;
     const selectLift = selected ? 0.06 : 0;
@@ -412,12 +465,7 @@ export function CardMesh({ card, instanceId, showGlow = true, unlit = false, car
 
   return (
     <group ref={group}>
-      <mesh
-        key={replacesBody ? 'fx-body' : 'solid'}
-        geometry={replacesBody ? undefined : geometry}
-        material={replacesBody ? undefined : mats}
-        castShadow
-        receiveShadow
+      <group
         onPointerOver={handleOver}
         onPointerOut={handleOut}
         onClick={(e) => {
@@ -431,19 +479,32 @@ export function CardMesh({ card, instanceId, showGlow = true, unlit = false, car
           onInfo(instanceId ?? card.id);
         }}
       >
-        {cardFx === BURN_AWAY_ID && <BurningCard key={cardFxReplayKey} paused={cardFxPaused} opacity={cardFxOpacity} params={fxParams} />}
-        {cardFx === DEVOUR_ID && <DevouredCard key={cardFxReplayKey} paused={cardFxPaused} opacity={cardFxOpacity} params={fxParams} />}
-        {sandSweep && (
-          <SandSweptCard key={`sand-${cardFxReplayKey ?? 0}`} unlit={unlit} front={frontTex} back={backTex}
-            paused={cardFxPaused} opacity={cardFxOpacity} params={fxParams} />
-        )}
-        {cardFx === ARC_LIGHT_ID && <ArcLightSlash key={cardFxReplayKey} paused={cardFxPaused} opacity={cardFxOpacity} params={fxParams} />}
-        {exitFx && (
-          <CardExit key={`${exitFx}-${cardFxReplayKey ?? 0}`} unlit={unlit} effect={exitFx} front={frontTex} back={backTex}
-            name={renderCard.name} styleId={styleId} paused={cardFxPaused} opacity={cardFxOpacity} params={fxParams} />
-        )}
-      </mesh>
-      {cardFx && cardFx !== BURN_AWAY_ID && cardFx !== DEVOUR_ID && cardFx !== SAND_SWEEP_ID && cardFx !== ARC_LIGHT_ID && !isExitFx(cardFx) && <CardFxAura key={`${cardFx}-${cardFxReplayKey ?? 0}`} effect={cardFx} paused={cardFxPaused} opacity={cardFxOpacity} params={fxParams} />}
+        <mesh ref={bodyMesh} geometry={geometry} material={mats} visible={!replacesBody}
+          raycast={raycastBody} castShadow receiveShadow />
+        {single && <TimedFx key={`${single.id}-${cardFxReplayKey ?? 0}`} binding={single} defaults={savedFxDefaults}
+          paused={cardFxPaused} replacedBody={replacesBody ? bodyMesh : undefined}>
+          {replacesBody ? (
+            // 烧尽和噬尽沿用卡牌材质，沙化和退场同时提供几何和材质。
+            <mesh material={exitFx || sandSweep ? undefined : mats} castShadow receiveShadow>
+              {single.id === BURN_AWAY_ID && <BurningCard paused={cardFxPaused} opacity={cardFxOpacity} params={singleParams} />}
+              {single.id === DEVOUR_ID && <DevouredCard paused={cardFxPaused} opacity={cardFxOpacity} params={singleParams} />}
+              {sandSweep && <SandSweptCard unlit={unlit} front={frontTex} back={backTex}
+                paused={cardFxPaused} opacity={cardFxOpacity} params={singleParams} />}
+              {exitFx && <CardExit unlit={unlit} effect={exitFx} front={frontTex} back={backTex}
+                name={renderCard.name} styleId={styleId} paused={cardFxPaused} opacity={cardFxOpacity} params={singleParams} />}
+            </mesh>
+          ) : single.id === ARC_LIGHT_ID ? (
+            <ArcLightSlash paused={cardFxPaused} opacity={cardFxOpacity} params={singleParams} />
+          ) : (
+            <CardFxAura effect={single.id as ComponentProps<typeof CardFxAura>['effect']} paused={cardFxPaused} opacity={cardFxOpacity} params={singleParams} />
+          )}
+        </TimedFx>}
+      </group>
+      {loops.filter((binding) => binding.id !== FLOAT_ID).map((binding) => (
+        <TimedFx key={binding.id} binding={binding} defaults={savedFxDefaults} paused={cardFxPaused}>
+          <CardFxAura key={`${binding.id}-${cardFxReplayKey ?? 0}`} effect={binding.id as ComponentProps<typeof CardFxAura>['effect']} paused={cardFxPaused} opacity={cardFxOpacity} params={bindingParams(binding, savedFxDefaults)} />
+        </TimedFx>
+      ))}
 
       {/* 可选荧光边缘叠加层；舞台模拟器关闭此层，避免卡面上出现半透明附着区域 */}
       {showGlow && (

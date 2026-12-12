@@ -5,18 +5,22 @@ import { PropertyInput } from './PropertyInput';
 import { NumericSlider } from '../components/NumericSlider';
 import { fields, objects, targetKind, targetValue, type Patch } from './animation';
 import { CardTransformFields } from './CardTransformFields';
+import { LayoutPanel } from './LayoutPanel';
+import { hasAnimatedPose } from './layoutReflow';
+import type { ApplyLayoutOptions, ApplyLayoutResult, LayoutSnapshot } from './useAnimationEditor';
 import { DEFAULT_SIM_TEXT } from './types';
 import { TextTemplateApply } from './TextTemplateApply';
 import { ImagePickerDialog } from '@/components/images/ImagePickerDialog';
 import { FontPicker } from '@/components/fonts/FontPicker';
 import { FONT_CATALOG } from '@/lib/fonts/catalog';
 import { EFFECTS, EFFECT_META, type Card } from '../core/schema';
-import { CARD_FX, isCardFx, isExitFx, isFlameFx, type CardFxId } from '../fx/catalog';
-import { colorParam, explicitFxParams, formatFxParam, fxParamSpecs, resolveFxParams } from '../fx/params';
+import { CARD_FX, isCardFx, type CardFxId } from '../fx/catalog';
+import { bindingParams, cardFxBindings, cardFxKind, type CardFxBinding } from '../fx/cardFx';
+import { colorParam, formatFxParam, fxParamSpecs } from '../fx/params';
 import { useFxDefaults } from '../fx/fxDefaults';
 import { hiddenFxIds, loadFxTrash, useFxTrash } from '../fx/fxTrash';
 import type {
-  SimulatorState, SimStageEnv, SimCamera, SimCard, SimText, SimEffect, SimImageLayer,
+  SimulatorState, SimStageEnv, SimCamera, SimCard, SimText, SimEffect, SimImageLayer, SimGroundLayer,
 } from './types';
 
 const SCALE_PRESETS: { label: string; value: number }[] = [
@@ -27,8 +31,7 @@ const SCALE_PRESETS: { label: string; value: number }[] = [
 ];
 
 function cardEffectGroup(id: CardFxId) {
-  if (isExitFx(id) || id === 'burn-away' || id === 'devour') return '退场';
-  return isFlameFx(id) ? '火焰' : '状态';
+  return cardFxKind(id) === 'loop' ? '循环' : '单次';
 }
 
 type SimulatorControlsProps = {
@@ -36,6 +39,8 @@ type SimulatorControlsProps = {
   addManyToLibrary: (cards: Card[]) => void;
   dragToStage: (cardId: string) => void;
   removeFromStage: (id: string) => void;
+  /** 用卡牌库里的卡、或舞台上的另一张卡替换这张卡的卡面，位姿/特效/关键帧保留 */
+  replaceStageCard: (stageId: string, source: { libraryCardId: string } | { stageCardId: string }) => void;
   setScalePreset: (value: number) => void;
   applyScalePreset: () => void;
   setDragCardId: (id: string | null) => void;
@@ -53,6 +58,14 @@ type SimulatorControlsProps = {
   spaceCards: (ids: string[], kx: number, ky: number) => void;
   /** 批量统一某个属性（含轨道上所有关键帧） */
   setCardsParam: (ids: string[], property: 's' | 'o' | 'rx' | 'ry' | 'rz', value: number) => void;
+  /** 套用排列布局（默认连轨道关键帧一起改） */
+  applyLayout: (ids: string[], opts: ApplyLayoutOptions) => ApplyLayoutResult | null;
+  /** 按 state.layout 记住的参数一键重排（强制 allKeys） */
+  reflowLayout: () => ApplyLayoutResult | null;
+  /** 增删卡自动重排开关 */
+  setAutoReflow: (value: boolean) => void;
+  /** 撤销上一次排列 */
+  restoreLayout: (snap: LayoutSnapshot) => void;
   edit: (target: string, patch: Patch) => void;
   showInspector: () => void;
   saveTitle: string;
@@ -63,6 +76,8 @@ type SimulatorControlsProps = {
   removeText: (id: string) => void;
   addLayer: (layer: Omit<SimImageLayer, 'id'>) => string;
   removeLayer: (id: string) => void;
+  addGround?: (ground: Omit<SimGroundLayer, 'id'>) => string;
+  removeGround?: (id: string) => void;
   addEffect: (effect: Omit<SimEffect, 'id'>) => string;
   removeEffect: (id: string) => void;
   setSpeed: (speed: number) => void;
@@ -167,20 +182,27 @@ export function SimulatorControls({
   ...rest
 }: SimulatorControlsProps) {
   const {
-    addCard, setCard,
-    setEnv, setCamera, addText, removeText, addLayer, removeLayer,
+    addCard, setCard, replaceStageCard,
+    setEnv, setCamera, addText, removeText, addLayer, removeLayer, addGround, removeGround,
     addEffect, removeEffect, setSpeed, reset,
-    spaceCards, setCardsParam,
+    spaceCards, setCardsParam, applyLayout, reflowLayout, setAutoReflow, restoreLayout,
   } = rest;
 
   const [uploadStatus, setUploadStatus] = useState('');
   const [layerPickerOpen, setLayerPickerOpen] = useState(false);
+  const [groundPicker, setGroundPicker] = useState<'new' | string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [menu, setMenu] = useState<'场景' | '卡牌库' | '特效库'>('场景');
   const [effectKind, setEffectKind] = useState<'天气' | '战场' | '环境'>('天气');
   function inspect(target: string) {
     select(target);
     showInspector();
+  }
+  /** 一键切到「正视机位」：与 2D 正交等价的取景，俯视机位会把正面布局压扁 */
+  function frontView() {
+    const c = state.camera;
+    const distance = Math.hypot(c.px - c.tx, c.py - c.ty, c.pz - c.tz);
+    setCamera({ px: c.tx, py: c.ty, pz: c.tz + Math.max(2, distance), fov: 33.7, orbit: false });
   }
   async function importImage(file: File | undefined, background: boolean) {
     if (!file) return;
@@ -207,7 +229,9 @@ export function SimulatorControls({
   </label>;
   const [libraryPickerOpen, setLibraryPickerOpen] = useState(false);
   const [effectPickerOpen, setEffectPickerOpen] = useState(false);
-  const [cardFxGroup, setCardFxGroup] = useState<'退场' | '火焰' | '状态'>('状态');
+  /** 正在替换卡面的舞台卡牌 id（打开「替换卡牌」浮层） */
+  const [replaceCardId, setReplaceCardId] = useState<string | null>(null);
+  const [cardFxGroup, setCardFxGroup] = useState<'循环' | '单次'>('循环');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const items = objects(state);
   const selectedCard = state.cards.find(c => c.id === state.selectedCardId);
@@ -215,6 +239,10 @@ export function SimulatorControls({
   const multiCards = state.cards.filter(c => c.selected);
   const multiMode = multiCards.length > 1;
   const allCardsSelected = state.cards.length > 0 && state.cards.every(c => c.selected);
+  // 有非常量位姿轨道时自动重排会暂停，面板给出提示（手动重排按钮见阶段 2 后半）
+  const layoutIds = state.layout?.ids ?? state.cards.map(c => c.id);
+  const reflowBlocked = Boolean(state.layout) && state.layout?.autoReflow !== false
+    && hasAnimatedPose(state, layoutIds);
   // 参数控件显示「卡片显式值 → 已保存默认值 → 参数表默认值」的最终结果
   const savedFxDefaults = useFxDefaults();
   // 特效回收站：删掉的特效不再出现在「特效库」与「添加卡牌特效」里
@@ -268,9 +296,16 @@ export function SimulatorControls({
 
   const applyCardEffect = useCallback((effect: CardFxId) => {
     if (!selectedCard) return;
-    setCard(selectedCard.id, { cardFx: effect, cardFxReplayKey: (selectedCard.cardFxReplayKey ?? 0) + 1 });
+    const current = cardFxBindings(selectedCard);
+    const loop = cardFxKind(effect) === 'loop';
+    const exists = loop ? current.loops.some((binding) => binding.id === effect) : current.single?.id === effect;
+    const patch: Partial<SimCard> = loop
+      ? { cardLoopFx: exists ? current.loops.filter((binding) => binding.id !== effect) : [...current.loops, { id: effect }] }
+      : { cardSingleFx: exists ? undefined : { id: effect, repeat: 1 } };
+    edit('card:' + selectedCard.id, { ...patch, cardFx: undefined, cardFxParams: undefined, cardFxSpeed: undefined, cardFxColor: undefined,
+      cardFxReplayKey: (selectedCard.cardFxReplayKey ?? 0) + 1 } as unknown as Patch);
     setEffectPickerOpen(false);
-  }, [selectedCard, setCard]);
+  }, [selectedCard, edit]);
 
   const libraryCards = state.libraryCards;
 
@@ -284,63 +319,86 @@ export function SimulatorControls({
       <section className="sim-section sim-attr-section">
 
         <div className="sim-grid-2">
-          <div className="sim-field">
+          <div className="sim-field" style={{ gridColumn: '1/-1' }}>
             <label>名称</label>
-            <input
-              type="text"
-              value={c.card.name}
-              readOnly
-              style={{
-                width: '100%', fontSize: 11, padding: '2px 4px',
-                background: 'var(--panel-2)', color: 'var(--text-dim)',
-                border: '1px solid var(--line)', borderRadius: 3,
-              }}
-            />
+            <div className="sim-name-row">
+              <input
+                type="text"
+                value={c.card.name}
+                readOnly
+                style={{
+                  fontSize: 11, padding: '2px 4px',
+                  background: 'var(--panel-2)', color: 'var(--text-dim)',
+                  border: '1px solid var(--line)', borderRadius: 3,
+                }}
+              />
+              <button
+                className="btn small"
+                onClick={() => setReplaceCardId(c.id)}
+                title="从已导入模拟器的卡牌里挑一张，替换这张卡的卡面（位置、旋转、缩放、特效都保留）"
+              >
+                替换卡牌
+              </button>
+            </div>
           </div>
           <CardTransformFields value={c} onChange={(patch) => setCard(c.id, patch)} />
           <div className="sim-field" style={{ gridColumn: '1/-1' }}>
             <label>卡牌特效</label>
-            <button className="btn small" onClick={() => { setCardFxGroup(c.cardFx ? cardEffectGroup(c.cardFx) : '状态'); setEffectPickerOpen(true); }}>
+            <button className="btn small" onClick={() => { setCardFxGroup('循环'); setEffectPickerOpen(true); }}>
               + 添加卡牌特效
             </button>
-            {c.cardFx && (
-              <div className="sim-effect-item">
-                <span>{CARD_FX.find((effect) => effect.id === c.cardFx)?.label ?? c.cardFx}</span>
-                {isExitFx(c.cardFx) && <button className="btn small" onClick={() => rest.onReplayCardEffect(c.id)}>重播</button>}
-                <button className="btn small danger" onClick={() => setCard(c.id, { cardFx: undefined })}>移除</button>
-              </div>
-            )}
-            {c.cardFx && fxParamSpecs(c.cardFx).length > 0 && (() => {
-              const specs = fxParamSpecs(c.cardFx);
-              const values = resolveFxParams(
-                c.cardFx,
-                explicitFxParams(c.cardFxParams, c.cardFxSpeed, c.cardFxColor),
-                savedFxDefaults,
-              );
-              const write = (key: string, value: number | string) =>
-                setCard(c.id, { cardFxParams: { ...(c.cardFxParams ?? {}), [key]: value } });
-              return (
-                <div className="sim-field sim-fx-params" style={{ gridColumn: '1/-1' }}>
-                  <label>特效参数</label>
-                  {specs.map((spec) => spec.kind === 'color' ? (
-                    <div key={spec.key} className="sim-fx-param">
-                      <span>{spec.label}</span>
-                      <input type="color" aria-label={spec.label}
-                        value={colorParam(values, spec.key, spec.default)}
-                        onChange={(e) => write(spec.key, e.target.value)}
-                        style={{ width: 38, height: 30, padding: 2, cursor: 'pointer' }} />
-                    </div>
-                  ) : (
-                    <div key={spec.key} className="sim-fx-param">
-                      <span>{spec.label} · {formatFxParam(spec, values[spec.key])}</span>
-                      <NumericSlider label={spec.label}
-                        min={spec.min} max={spec.max} step={spec.step}
-                        value={Number(values[spec.key] ?? spec.default)}
-                        onChange={n => write(spec.key, n)} />
-                    </div>
-                  ))}
-                </div>
-              );
+            {(() => {
+              const bound = cardFxBindings(c);
+              const writeBinding = (binding: CardFxBinding, loop: boolean) => edit('card:' + c.id, (loop
+                ? { cardLoopFx: bound.loops.map((item) => item.id === binding.id ? binding : item) }
+                : { cardSingleFx: binding }) as unknown as Patch);
+              const removeBinding = (binding: CardFxBinding, loop: boolean) => edit('card:' + c.id, (loop
+                ? { cardLoopFx: bound.loops.filter((item) => item.id !== binding.id) }
+                : { cardSingleFx: undefined }) as Patch);
+              const renderBinding = (binding: CardFxBinding, loop: boolean) => {
+                const specs = fxParamSpecs(binding.id);
+                const values = bindingParams(binding, savedFxDefaults);
+                const writeParam = (key: string, value: number | string) =>
+                  writeBinding({ ...binding, params: { ...(binding.params ?? {}), [key]: value } }, loop);
+                return <div key={binding.id} className="sim-effect-binding">
+                  <div className="sim-effect-item">
+                    <span>{CARD_FX.find((effect) => effect.id === binding.id)?.label ?? binding.id} · {loop ? '循环' : '单次'}</span>
+                    <button className="btn small" onClick={() => rest.onReplayCardEffect(c.id)}>重播</button>
+                    <button className="btn small danger" onClick={() => removeBinding(binding, loop)}>移除</button>
+                  </div>
+                  {loop ? <label className="sim-fx-param"><span>持续时长（秒）</span>
+                    <input type="range" aria-label="持续时长" min={0.5} max={30} step={0.5} value={binding.duration ?? 30}
+                      onChange={(e) => writeBinding({ ...binding, duration: Number(e.target.value) }, true)} />
+                    <input type="checkbox" aria-label="一直循环" checked={binding.duration === undefined}
+                      onChange={(e) => writeBinding({ ...binding, duration: e.target.checked ? undefined : 10 }, true)} />
+                    <span>{binding.duration === undefined ? '一直循环' : `${binding.duration}s`}</span>
+                  </label> : <label className="sim-fx-param"><span>播放次数</span>
+                    <input type="range" aria-label="播放次数" min={1} max={10} step={1} value={binding.repeat ?? 1}
+                      onChange={(e) => writeBinding({ ...binding, repeat: Number(e.target.value) }, false)} />
+                    <span>{binding.repeat ?? 1} 次</span>
+                  </label>}
+                  {specs.length > 0 && <div className="sim-field sim-fx-params">
+                    <label>特效参数</label>
+                    {specs.map((spec) => spec.kind === 'color' ? (
+                      <div key={spec.key} className="sim-fx-param"><span>{spec.label}</span>
+                        <input type="color" aria-label={spec.label} value={colorParam(values, spec.key, spec.default)}
+                          onChange={(e) => writeParam(spec.key, e.target.value)} />
+                      </div>
+                    ) : (
+                      <div key={spec.key} className="sim-fx-param"><span>{spec.label} · {formatFxParam(spec, values[spec.key])}</span>
+                        <NumericSlider label={spec.label} min={spec.min} max={spec.max} step={spec.step}
+                          value={Number(values[spec.key] ?? spec.default)} onChange={n => writeParam(spec.key, n)} />
+                      </div>
+                    ))}
+                  </div>}
+                </div>;
+              };
+              return <><div className="sim-effect-group-label">循环特效 · 可叠加</div>
+                {bound.loops.map((binding) => renderBinding(binding, true))}
+                {!bound.loops.length && <p className="sim-effect-empty">尚未添加循环特效</p>}
+                <div className="sim-effect-group-label">单次特效 · 最多一个</div>
+                {bound.single ? renderBinding(bound.single, false) : <p className="sim-effect-empty">尚未添加单次特效</p>}
+              </>;
             })()}
           </div>
           <div className="sim-field" style={{ gridColumn: '1/-1' }}>
@@ -372,6 +430,33 @@ export function SimulatorControls({
       {menu === '场景' && <>
         <div className="sim-list-group">
           <h3>场景设置</h3>{sceneItem('env', '舞台')}{sceneItem('camera', '镜头')}
+        </div>
+        <div className="sim-list-group">
+          <h3>地面贴图 <span>{(state.grounds ?? []).length}</span>
+            <button type="button" aria-label="添加地面贴图" onClick={() => setGroundPicker('new')}>＋</button>
+          </h3>
+          {(state.grounds ?? []).map(ground => (
+            <div key={ground.id} className="sim-layer-row">
+              <button className="sim-scene-item" onClick={() => inspect('ground:' + ground.id)}>{ground.name}</button>
+              <button className="btn small ghost" aria-label={`移除地面贴图 ${ground.name}`} onClick={() => removeGround?.(ground.id)}>×</button>
+            </div>
+          ))}
+          {(state.grounds ?? []).length === 0 && <div className="sim-empty">把地图等整幅平面图铺到地面上，运镜时会跟着透视</div>}
+          <ImagePickerDialog open={groundPicker !== null} title={groundPicker === 'new' ? '添加地面贴图' : '替换地面贴图'}
+            onClose={() => setGroundPicker(null)}
+            onPick={(image) => {
+              if (groundPicker && groundPicker !== 'new') {
+                edit('ground:' + groundPicker, { src: image.url, name: image.name });
+                setGroundPicker(null);
+                return;
+              }
+              const groundId = addGround?.({
+                name: image.name, src: image.url, x: 0, z: 0, width: 14, opacity: 1,
+                feather: 0.08, featherMode: 'alpha',
+              });
+              setGroundPicker(null);
+              if (groundId) inspect('ground:' + groundId);
+            }} />
         </div>
         <div className="sim-list-group">
           <h3>图片图层 <span>{(state.layers ?? []).length}</span>
@@ -507,14 +592,33 @@ export function SimulatorControls({
     <aside className="sim-dock sim-inspector" aria-label="属性面板">
       <header className="sim-dock-head"><span>属性</span><strong>{multiMode ? `已选 ${multiCards.length} 张` : activeLabel}</strong></header>
       <div className="sim-dock-scroll">
-        {multiMode ? <MultiCardAttrs cards={multiCards} spaceCards={spaceCards} setCardsParam={setCardsParam}
-            remove={removeFromStage} onClear={() => selectCards([])} />
-          : target === 'env' ? <StageInspector env={state.env} edit={setEnv} upload={imageInput(true)} />
+        {multiMode ? <>
+            <LayoutPanel cards={multiCards} isAll={allCardsSelected} renderMode={state.env.renderMode} currentLayout={state.layout} reflowBlocked={reflowBlocked} onReflow={reflowLayout} onAutoReflowChange={setAutoReflow}
+              onApply={(layoutId, params, fit, mode) => applyLayout(multiCards.map(c => c.id), { layoutId, params, fit, mode })}
+              onRestore={restoreLayout} onFrontView={frontView} />
+            <MultiCardAttrs cards={multiCards} spaceCards={spaceCards} setCardsParam={setCardsParam}
+              remove={removeFromStage} onClear={() => selectCards([])} />
+          </>
+          : target === 'env' ? <>
+            {state.cards.length > 1 && (
+              <LayoutPanel cards={state.cards} isAll renderMode={state.env.renderMode} currentLayout={state.layout} reflowBlocked={reflowBlocked} onReflow={reflowLayout} onAutoReflowChange={setAutoReflow}
+                onApply={(layoutId, params, fit, mode) => applyLayout(state.cards.map(c => c.id), { layoutId, params, fit, mode })}
+                onRestore={restoreLayout} onFrontView={frontView} />
+            )}
+            <StageInspector env={state.env} edit={setEnv} upload={imageInput(true)} />
+          </>
           : selectedCard ? renderObjectAttrs()
           : <div className="sim-inspector-fields">
             {Object.entries(fields[kind]).flatMap(([property, field]) => {
               // fontFamily 由 fontId 联动，不单独暴露，避免两者不一致
               if (kind === 'text' && property === 'fontFamily') return [];
+              // 屏幕空间与场景内文字各用一套位置字段，按当前空间隐藏另一套，面板才不至于一半是废字段
+              if (kind === 'text') {
+                const space = String(targetValue(state, target, 'space') ?? 'screen');
+                const worldOnly = ['wx', 'wy', 'wz', 'wh', 'rotation'];
+                const screenOnly = ['x', 'y', 'size', 'z'];
+                if (space === 'world' ? screenOnly.includes(property) : worldOnly.includes(property)) return [];
+              }
               if (kind === 'text' && property === 'fontId') {
                 const current = String(targetValue(state, target, property) ?? 'noto-sans-sc');
                 return [<label key={property}>{field.label}
@@ -526,7 +630,19 @@ export function SimulatorControls({
               }
               return [<div className="sim-inspector-field" key={target + ':' + property}>{field.label}
                 <PropertyInput target={target} property={property} value={targetValue(state, target, property)}
-                  cards={state.cards} commit={value => edit(target, { [property]: value ?? undefined })} />
+                  cards={state.cards} commit={value => {
+                    // 切到场景内文字时补一套世界坐标初值，否则会掉到原点、小到看不见
+                    if (kind === 'text' && property === 'space' && value === 'world') {
+                      const text = state.texts.find(t => 'text:' + t.id === target);
+                      edit(target, {
+                        space: 'world',
+                        wx: text?.wx ?? 0, wy: text?.wy ?? 0.03, wz: text?.wz ?? 0,
+                        wh: text?.wh ?? 0.5, rotation: text?.rotation ?? 0,
+                      });
+                      return;
+                    }
+                    edit(target, { [property]: value ?? undefined });
+                  }} />
               </div>];
             })}
             {kind === 'camera' && <>
@@ -537,6 +653,30 @@ export function SimulatorControls({
               const textId = target.slice(target.indexOf(':') + 1);
               const text = state.texts.find(t => t.id === textId);
               return text ? <TextTemplateApply text={text} onPatch={patch => edit(target, patch as unknown as Patch)} /> : null;
+            })()}
+            {kind === 'ground' && (() => {
+              const groundId = target.slice(target.indexOf(':') + 1);
+              const ground = state.grounds?.find(g => g.id === groundId);
+              if (!ground) return null;
+              const mode = ground.featherMode ?? 'alpha';
+              return <>
+                <label>羽化方式
+                  <select aria-label="羽化方式" value={mode} onChange={e => edit(target, { featherMode: e.target.value === 'color' ? 'color' : 'alpha' })}>
+                    <option value="alpha">淡出到透明（露出舞台底色）</option>
+                    <option value="color">淡到指定颜色</option>
+                  </select>
+                </label>
+                {mode === 'color' && <label>羽化颜色
+                  <input type="color" aria-label="羽化颜色" value={(ground.featherColor ?? '#000000').slice(0, 7)}
+                    onChange={e => edit(target, { featherColor: e.target.value })} />
+                </label>}
+                <label>铺在地形之上<input type="checkbox" checked={ground.hideTerrain !== false}
+                  onChange={e => edit(target, { hideTerrain: e.target.checked })} /></label>
+                <div className="sim-inspector-field">
+                  <button className="btn small" type="button" onClick={() => setGroundPicker(groundId)}>替换贴图</button>
+                </div>
+                <button className="btn small danger" onClick={() => { removeGround?.(groundId); select('env'); }}>移除地面贴图</button>
+              </>;
             })()}
             {(kind === 'text' || kind === 'effect') && <button className="btn small danger" onClick={() => {
               const id = target.slice(target.indexOf(':') + 1);
@@ -559,12 +699,13 @@ export function SimulatorControls({
               </div>
               <button className="btn small ghost" onClick={() => setEffectPickerOpen(false)}>关闭</button>
             </header>
-            <PanelTabs label="卡牌特效类型" tabs={['状态', '火焰', '退场'] as const} value={cardFxGroup} onChange={setCardFxGroup} />
+            <PanelTabs label="卡牌特效类型" tabs={['循环', '单次'] as const} value={cardFxGroup} onChange={setCardFxGroup} />
+            <p className="sim-effect-empty">{cardFxGroup === '循环' ? '循环特效可添加多个叠加，并可设置持续时长。' : '单次特效同时只能保留一个，按播放次数重复后结束。'}</p>
             <div className="sim-effect-choice-grid">
               {CARD_FX.filter(fx => isCardFx(fx.id) && cardEffectGroup(fx.id) === cardFxGroup && !hiddenFx.has(fx.id)).map((effect) => (
                 <button
                   key={effect.id}
-                  className={`sim-effect-choice ${selectedCard.cardFx === effect.id ? 'active' : ''}`}
+                  className={`sim-effect-choice ${(cardFxGroup === '循环' ? cardFxBindings(selectedCard).loops : [cardFxBindings(selectedCard).single]).some((binding) => binding?.id === effect.id) ? 'active' : ''}`}
                   onClick={() => { if (isCardFx(effect.id)) applyCardEffect(effect.id); }}
                 >
                   <span className="sim-effect-choice-title">{effect.label}</span>
@@ -580,6 +721,62 @@ export function SimulatorControls({
 
       {/* 牌库导入浮层（覆盖整个面板） */}
       {libraryPickerOpen && renderLibraryPicker()}
+
+      {/* 替换卡牌浮层：从「已导入模拟器的卡牌」（卡牌库 / 舞台上的其他卡）里挑一张换掉当前卡面 */}
+      {replaceCardId && (() => {
+        const staged = state.cards.find(c => c.id === replaceCardId);
+        if (!staged) return null;
+        const close = () => setReplaceCardId(null);
+        const others = state.cards.filter(c => c.id !== staged.id);
+        const choice = (item: SimCard, title: string, pick: () => void) => (
+          <button type="button" key={item.id} className="sim-library-card" title={title}
+            onClick={() => { pick(); close(); }}>
+            <span className="sim-library-card-thumb">
+              {item.card.portrait
+                ? <img src={item.card.portrait} alt={item.card.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
+                : <span style={{ fontSize: 20, color: 'var(--gold)' }}>〓</span>}
+            </span>
+            <span className="sim-library-card-name">{item.card.name}</span>
+          </button>
+        );
+        return (
+          <div className="sim-effect-modal-overlay" onClick={close}>
+            <div className="sim-effect-modal" role="dialog" aria-modal="true" aria-label="替换卡牌" onClick={event => event.stopPropagation()}>
+              <header className="sim-effect-modal-header">
+                <div>
+                  <strong>替换「{staged.card.name}」</strong>
+                  <p>位置、旋转、缩放、不透明度与卡牌特效都留在原位，只换卡面内容。</p>
+                </div>
+                <button className="btn small ghost" onClick={close}>关闭</button>
+              </header>
+              <div className="sim-replace-body">
+                {libraryCards.length > 0 && <>
+                  <p className="sim-replace-hint">卡牌库里已导入的卡牌（{libraryCards.length} 张）：换下来的卡会回到卡牌库，不会丢。</p>
+                  <div className="sim-replace-grid">
+                    {libraryCards.map(item => choice(item, `用「${item.card.name}」替换`,
+                      () => replaceStageCard(staged.id, { libraryCardId: item.id })))}
+                  </div>
+                </>}
+                {others.length > 0 && <>
+                  <p className="sim-replace-hint">舞台上已有的卡牌（{others.length} 张）：两张卡的卡面互换，位姿与特效各留各位。</p>
+                  <div className="sim-replace-grid">
+                    {others.map(item => choice(item, `与「${item.card.name}」互换卡面`,
+                      () => replaceStageCard(staged.id, { stageCardId: item.id })))}
+                  </div>
+                </>}
+                {libraryCards.length === 0 && others.length === 0 && <>
+                  <p className="sim-replace-hint">卡牌库和舞台上都没有别的卡牌。左侧「卡牌库」里可以从牌库导入，也可以直接导入卡牌图片。</p>
+                  <div>
+                    <button className="btn small" onClick={() => { close(); setMenu('卡牌库'); void loadLibrary(); }}>
+                      去卡牌库导入
+                    </button>
+                  </div>
+                </>}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </>
   );
 

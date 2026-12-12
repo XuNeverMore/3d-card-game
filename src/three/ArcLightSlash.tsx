@@ -14,6 +14,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CARD_WORLD_H, CARD_WORLD_W, CARD_THICKNESS } from '../core/cardMetrics';
 import { numParam, type FxParamValues } from '../fx/params';
+import { ARC_LIGHT_SEC } from '../fx/duration';
 import { CardEffectTime, FrameBusContext } from './bus';
 
 const vertexShader = `
@@ -38,7 +39,7 @@ const fragmentShader = `
     vec2 p = vCardPos;
 
     // 一刀 1.75 秒，只挥一次：钳在周期末端保持熄灭，避免循环重扫时左上角再亮一次。
-    float period = 1.75;
+    float period = ${ARC_LIGHT_SEC.toFixed(2)};
     float t = clamp(uTime / period, 0.0, 1.0);
 
     // 刀身走向：左上是刀柄端，右下是刀尖端
@@ -99,11 +100,9 @@ export function ArcLightSlash({ paused, opacity, params }: { paused: boolean; op
   useFrame((_, dt) => {
     if (!material.current) return;
     const { uniforms } = material.current;
-    if (time !== undefined) elapsed.current = time;
-    else if (!paused) elapsed.current += frameBus.delta ?? dt;
-    // 速度倍率只作用在特效自身的时间里，不动时间轴：rate>1 一刀挥得更快。
-    const rate = Number.isFinite(speed) && speed > 0 ? speed : 1;
-    uniforms.uTime.value = elapsed.current * rate;
+    if (time !== undefined) elapsed.current = (time * speed) % ARC_LIGHT_SEC;
+    else if (!paused) elapsed.current = (elapsed.current + (frameBus.delta ?? dt) * speed) % ARC_LIGHT_SEC;
+    uniforms.uTime.value = elapsed.current;
     uniforms.uOpacity.value = opacity;
   });
   return (

@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react';
 import type { FxParamValues } from './params';
 
 const KEY = 'fx-defaults-v1';
-type Defaults = Record<string, FxParamValues>;
+export type Defaults = Record<string, FxParamValues>;
 
 const EMPTY: Defaults = {};
 let cache: Defaults | null = null;

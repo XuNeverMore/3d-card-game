@@ -13,6 +13,7 @@ import { templateDuration } from '@/lib/text-template/animation';
 import { buildCss, buildJson } from '@/lib/text-template/export';
 import { Field, TextStyleFields } from '@/components/text-editor/TextStyleFields';
 import { MiniSimPreview, BG_PRESETS, bgValue, type PreviewBgMode } from '@/components/text-editor/MiniSimPreview';
+import { ASPECTS, ASPECT_META, type Aspect } from '@/simulator/aspect';
 import type { TextTemplateRecord } from '@/lib/server/text-templates-store';
 
 const INITIAL = normalizeConfig({
@@ -64,7 +65,7 @@ function NumberRow({ label, value, onChange }: { label: string; value: number; o
 
 export function TextEditorPage() {
   const [config, setConfig] = useState<TextTemplateConfig>(INITIAL);
-  const [aspect, setAspect] = useState<'16:9' | '9:16'>('16:9');
+  const [aspect, setAspect] = useState<Aspect>('16:9');
   const [bg, setBg] = useState<PreviewBgMode>('dark');
   const [bgColor, setBgColor] = useState('#121826');
   const [tab, setTab] = useState<'text' | 'anim'>('text');
@@ -187,8 +188,9 @@ export function TextEditorPage() {
         <section className="te-left">
           <div className="te-toolbar">
             <span className="field-label">画幅</span>
-            {(['16:9', '9:16'] as const).map((a) => (
-              <button key={a} className={`btn small ${aspect === a ? 'active' : ''}`} onClick={() => setAspect(a)}>{a}</button>
+            {ASPECTS.map((a) => (
+              <button key={a} className={`btn small ${aspect === a ? 'active' : ''}`} title={ASPECT_META[a].hint}
+                onClick={() => setAspect(a)}>{a}</button>
             ))}
             <span className="te-divider" />
             <span className="field-label">预览背景（不写入模板）</span>

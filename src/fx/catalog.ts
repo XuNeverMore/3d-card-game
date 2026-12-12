@@ -16,6 +16,7 @@ export const ICE_SHATTER_ID = 'ice-shatter' as const;
 export const BLOOD_SPLASH_ID = 'blood-splash' as const;
 export const BLOOD_FLOW_ID = 'blood-flow' as const;
 export const ARROW_PIERCE_ID = 'arrow-pierce' as const;
+export const FLOAT_ID = 'float' as const;
 export const BLUE_AURA_ID = 'blue-aura' as const;
 export const RAGE_BURST_ID = 'rage-burst' as const;
 export const ARC_LIGHT_ID = 'arc-light' as const;
@@ -39,7 +40,7 @@ const EXIT_PRESETS = [
   { id: 'blade-cut', label: '斩断', hint: '刃口亮起白金色切痕，牌面沿斜线裂成两半，上半挑飞、下半坠下' },
 ] as const;
 export type ExitFxId = typeof EXIT_PRESETS[number]['id'];
-export type CardFxId = typeof FOCUS_DETAIL_ID | typeof PARTICLE_DISSOLVE_ID | typeof SAND_SWEEP_ID | typeof BURN_AWAY_ID | typeof DEVOUR_ID | typeof ICE_SHATTER_ID | typeof BLOOD_SPLASH_ID | typeof BLOOD_FLOW_ID | typeof ARROW_PIERCE_ID | typeof ARC_LIGHT_ID | FlameFxId | ExitFxId;
+export type CardFxId = typeof FOCUS_DETAIL_ID | typeof PARTICLE_DISSOLVE_ID | typeof SAND_SWEEP_ID | typeof BURN_AWAY_ID | typeof DEVOUR_ID | typeof ICE_SHATTER_ID | typeof BLOOD_SPLASH_ID | typeof BLOOD_FLOW_ID | typeof ARROW_PIERCE_ID | typeof ARC_LIGHT_ID | typeof FLOAT_ID | FlameFxId | ExitFxId;
 export function isExitFx(id: CardFxId): id is ExitFxId {
   return EXIT_PRESETS.some((preset) => preset.id === id);
 }
@@ -161,6 +162,12 @@ const CARD_PRESETS: { id: CardFxId; label: string; group: 'card'; hint: string }
     group: 'card',
     hint: '一道金色刀光自左上斜掠至右下，锋端收细，命中处迸出星火',
   },
+  {
+    id: FLOAT_ID,
+    label: '上下浮动',
+    group: 'card',
+    hint: '卡牌像悬在半空一样轻轻起伏，幅度与速率可按卡调整',
+  },
   ...FLAME_PRESETS.map((preset) => ({ ...preset, group: 'card' as const })),
   ...EXIT_PRESETS.map((preset) => ({ ...preset, group: 'card' as const })),
 ];
@@ -184,6 +191,7 @@ const narrative: Record<FxId, [symbolism: string, scene: string]> = {
   'blood-flow': ['伤势延续，力量逐渐流失。', '负伤坚持、围困消耗，或撤退途中交代伤情。'],
   'arrow-pierce': ['来自远处的打击，命运突然转向。', '伏击揭晓、城头中箭，或战报传来噩耗。'],
   'arc-light': ['雷霆一击、横扫千军，胜负在一道光中判定。', '名将横扫劲敌、一击破阵，或强者出场的压制镜头。'],
+  float: ['悬而未决，气势仍在酝酿。', '人物登场前的悬停、谋士沉吟，或让静止的卡阵有一点呼吸感。'],
   'blue-aura': ['克制而集中的意志。', '临阵蓄力、统帅定计，或守军稳住阵脚。'],
   'rage-burst': ['压抑许久的怒意爆发。', '复仇反击、背水一战，或人物情绪失控。'],
   'black-blue-flame': ['隐忍、阴影与潜伏的危险。', '夜袭前夕、刺客现身，或暗线人物揭晓。'],

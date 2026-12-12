@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { downloadBlob } from '../ui/download';
 import { elapsedFrames, FPS, type Animation } from './animation';
+import { videoSize } from './aspect';
 import type { SimText } from './types';
+import { textBoxAnchor } from '../lib/text-template/anchor';
 
-export function videoSize(aspect:Animation['aspect']) {
-  return aspect==='9:16' ? [1080,1920] as const : [1920,1080] as const;
-}
+export { videoSize };
 
 /** 录制导出：按画面短边百分比绘制文字，与编辑器/预览使用同一套属性 */
 export function drawTexts(ctx:CanvasRenderingContext2D,texts:SimText[]) {
@@ -32,13 +32,16 @@ export function drawTexts(ctx:CanvasRenderingContext2D,texts:SimText[]) {
       for(const line of lines) blockW=Math.max(blockW,ctx.measureText(line).width+spacing*Math.max(0,line.length-1));
       blockH=lineHeight*lines.length;
     }
+    const direction: 'horizontal' | 'vertical' = t.direction === 'vertical' ? 'vertical' : 'horizontal';
+    const align: 'left' | 'center' | 'right' = t.align === 'left' || t.align === 'right' ? t.align : 'center';
+    const anchor=textBoxAnchor(align,direction);
     const cx=t.x/100*width, cy=t.y/100*height;
     ctx.translate(cx,cy);
     if(t.textBg){
       const padX=unit*t.textBgPadding, padY=padX*0.6;
       ctx.fillStyle=t.textBgColor;
       ctx.beginPath();
-      ctx.roundRect(-blockW/2-padX,-blockH/2-padY,blockW+padX*2,blockH+padY*2,unit*t.textBgRadius);
+      ctx.roundRect(-anchor.x*blockW-padX,-anchor.y*blockH-padY,blockW+padX*2,blockH+padY*2,unit*t.textBgRadius);
       ctx.fill();
     }
     if(t.shadow){
@@ -57,17 +60,16 @@ export function drawTexts(ctx:CanvasRenderingContext2D,texts:SimText[]) {
       ctx.textAlign='center';
       lines.map(line=>Array.from(line)).forEach((chars,col)=>{
         const colH=(chars.length-1)*(fontPx+spacing)+fontPx;
-        const startY=t.align==='left'?-blockH/2:t.align==='right'?blockH/2-colH:-colH/2;
-        const x=blockW/2-(col+0.5)*lineHeight;
+        const startY=-anchor.y*colH;
+        const x=(0.5-anchor.x)*blockW-(col+0.5)*lineHeight;
         chars.forEach((ch,i)=>paint(ch,x,startY+fontPx/2+i*(fontPx+spacing)));
       });
     }else{
-      ctx.textAlign=t.align;
-      const anchor=t.align==='left'?-blockW/2:t.align==='right'?blockW/2:0;
+      ctx.textAlign=align;
       lines.forEach((line,i)=>{
         const y=-blockH/2+lineHeight*(i+0.5);
         if(spacing && 'letterSpacing' in ctx) (ctx as CanvasRenderingContext2D & {letterSpacing:string}).letterSpacing=`${spacing.toFixed(2)}px`;
-        paint(line,anchor,y);
+        paint(line,0,y);
       });
     }
     ctx.restore();

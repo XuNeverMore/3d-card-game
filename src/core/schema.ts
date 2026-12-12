@@ -4,6 +4,8 @@
  * 视频画面只是这份 JSON 的一个渲染结果，因此同一份牌组可以被反复渲染、复用、分享给 agent。
  */
 
+import { ASPECT_RATIO } from './aspect';
+
 export const SCHEMA_VERSION = 1 as const;
 
 /* ---------------------------------- 卡牌 ---------------------------------- */
@@ -162,10 +164,10 @@ export const ASPECTS = ['16:9', '9:16', '4:5', '1:1'] as const;
 export type AspectId = (typeof ASPECTS)[number];
 
 export const ASPECT_META: Record<AspectId, { label: string; ratio: number; hint: string }> = {
-  '16:9': { label: '横屏 16:9', ratio: 16 / 9, hint: 'B 站 / 视频号 / YouTube' },
-  '9:16': { label: '竖屏 9:16', ratio: 9 / 16, hint: '抖音 / 快手 / Reels' },
-  '4:5': { label: '方图 4:5', ratio: 4 / 5, hint: '小红书 / Instagram' },
-  '1:1': { label: '正方 1:1', ratio: 1, hint: '信息流封面' },
+  '16:9': { label: '横屏 16:9', ratio: ASPECT_RATIO['16:9'], hint: 'B 站 / 视频号 / YouTube' },
+  '9:16': { label: '竖屏 9:16', ratio: ASPECT_RATIO['9:16'], hint: '抖音 / 快手 / Reels' },
+  '4:5': { label: '方图 4:5', ratio: ASPECT_RATIO['4:5'], hint: '小红书 / Instagram' },
+  '1:1': { label: '正方 1:1', ratio: ASPECT_RATIO['1:1'], hint: '信息流封面' },
 };
 
 /* ---------------------------------- 主题 ---------------------------------- */

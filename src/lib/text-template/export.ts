@@ -4,7 +4,7 @@ import { parseColor } from '@/lib/color/convert';
 import { animationCss, timelineLength } from '@/lib/animation/core';
 import type { FontEntry } from '@/lib/fonts/catalog';
 import type { TextTemplateConfig } from './types';
-import { cssTextAlign } from './textStyle';
+import { cssTextAlign, textAnchorTransform } from './textStyle';
 
 function hexToRgba(hex: string, alpha: number): string {
   const c = parseColor(hex);
@@ -13,7 +13,8 @@ function hexToRgba(hex: string, alpha: number): string {
 
 export function buildCss(c: TextTemplateConfig, font: FontEntry, unit: number): string {
   const style = font.variant === 'italic' ? '\n  font-style: italic;' : '';
-  const anim = animationCss(c.anim, 'fx-text', c.hold);
+  const anchorTransform = textAnchorTransform(c.align, c.direction);
+  const anim = animationCss(c.anim, 'fx-text', c.hold, anchorTransform);
   const lines = [
     `/* 史卡 · 文字编辑器 · ${font.name} —— 父容器需 position: relative */`,
     ...anim.keyframes,
@@ -31,7 +32,7 @@ export function buildCss(c: TextTemplateConfig, font: FontEntry, unit: number): 
     '  position: absolute;',
     `  left: ${c.x.toFixed(1)}%;`,
     `  top: ${c.y.toFixed(1)}%;`,
-    '  transform: translate(-50%, -50%);',
+    `  transform: ${anchorTransform};`,
   ];
   if (c.stroke) {
     lines.push(`  -webkit-text-stroke: ${(unit * c.strokeWidth).toFixed(1)}px ${c.strokeColor}; /* 短边的 ${c.strokeWidth}% */`);
@@ -59,7 +60,7 @@ export function buildJson(c: TextTemplateConfig, font: FontEntry, unit: number):
     font: { id: font.id, family: font.family, variant: font.variant, pkg: font.pkg },
     color: c.color,
     size: { percentOfShortEdge: c.size, previewPx: Number((unit * c.size).toFixed(1)) },
-    position: { x: Number(c.x.toFixed(2)), y: Number(c.y.toFixed(2)), unit: '%', anchor: 'center' },
+    position: { x: Number(c.x.toFixed(2)), y: Number(c.y.toFixed(2)), unit: '%', anchor: c.align },
     typography: {
       weight: c.weight,
       direction: c.direction,

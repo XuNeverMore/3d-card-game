@@ -1,7 +1,47 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { elapsedFrames, emptyAnimation, evaluate, fields, FPS, putKey, targetKind, targetValue, type Animation, type Patch } from './animation';
+import { elapsedFrames, emptyAnimation, evaluate, fields, FPS, putKey, targetKind, targetValue, type Animation, type Patch, type Track } from './animation';
+import { aspectRatio } from './aspect';
 import type { useSimulator } from './useSimulator';
 import { DEFAULT_SIM_TEXT, type SimEffect, type SimText, type ClipRange } from './types';
+import {
+  getLayout, layoutFrame, orderCards, resolveLayout, resolveLayoutParams, selectionCenter,
+  type FitMode, type LayoutBuilder, type LayoutId, type LayoutOrder, type LayoutParams, type LayoutPose, type LayoutResolution,
+} from '../core/cardLayouts';
+import type { SimLayoutState } from '../core/layoutState';
+import { bindingDuration, cardFxBindings } from '../fx/cardFx';
+import { fxDefaults } from '../fx/fxDefaults';
+import type { CardFxId } from '../fx/catalog';
+import { cardFxStartFrame } from './effectTiming';
+
+/** 应用排列布局的入参 */
+export interface ApplyLayoutOptions {
+  layoutId: string;
+  params?: LayoutParams;
+  fit?: FitMode;
+  /** 显示顺序；缺省用布局自己的默认值 */
+  order?: LayoutOrder;
+  /** fit=fixed 时的卡牌缩放；缺省用布局默认值 */
+  baseScale?: number;
+  /** fit=contain 时的缩放上限；缺省 1.2 */
+  maxScale?: number;
+  /** allKeys（默认）= 连轨道关键帧一起改；base = 只改卡牌基础值 */
+  mode?: 'allKeys' | 'base';
+}
+
+/** 排列前后的快照：用于「撤销这次排列」（整体算一步） */
+export interface LayoutSnapshot {
+  poses: (LayoutPose & { id: string })[];
+  tracks: Track[];
+  /** 套用前的 state.layout，撤销时整组还原（undefined 表示之前没有布局） */
+  layout?: SimLayoutState;
+}
+
+export interface ApplyLayoutResult {
+  snapshot: LayoutSnapshot;
+  result: LayoutResolution;
+  ids: string[];
+  layoutId: LayoutId;
+}
 
 export function useAnimationEditor(sim:ReturnType<typeof useSimulator>) {
   const {state, dispatch}=sim;
@@ -12,10 +52,36 @@ export function useAnimationEditor(sim:ReturnType<typeof useSimulator>) {
   const [loop,setLoop]=useState(false);
   const [auto,setAuto]=useState(false);
   const [selection,setSelection]=useState('env');
+  const lastFxSignature=useRef<string>('');
   const frameRef=useRef(frame);
   frameRef.current=frame;
   const view=useMemo(()=>({...evaluate(state,frame),playing}),[state,frame,playing]);
   const update=useCallback((change:(a:Animation)=>Animation)=>dispatch({type:'EDIT_ANIMATION',update:change}),[dispatch]);
+  // 打开旧存档时也补足片尾：否则历史上被动画时长截断的特效仍然播不完。
+  // 只在「特效 / 参数 / 特效关键帧」变化时检查；用户单独手动缩短时间轴不会立刻被改回。
+  useEffect(()=>{
+    const signature=JSON.stringify({
+      cards:state.cards.map(c=>[c.id,c.cardFx,c.cardFxParams,c.cardFxSpeed,c.cardFxColor,c.cardLoopFx,c.cardSingleFx]),
+      tracks:animation.tracks.filter(t=>t.property==='cardFx').map(t=>[t.target,t.keys.map(k=>[k.frame,k.value])]),
+    });
+    if(signature===lastFxSignature.current) return;
+    lastFxSignature.current=signature;
+    let end=animation.duration;
+    const firstFrame=evaluate(state,0);
+    for(const card of firstFrame.cards) {
+      const {loops,single}=cardFxBindings(card);
+      const track=animation.tracks.find(t=>t.target==='card:'+card.id && t.property==='cardFx');
+      for(const binding of [...loops,single].filter((item): item is NonNullable<typeof item>=>!!item)) {
+        const seconds=bindingDuration(binding,fxDefaults());
+        if(!seconds) continue;
+        if(!track?.keys.length) end=Math.max(end,Math.ceil(seconds*FPS));
+        else for(const key of track.keys) {
+          if(key.value) end=Math.max(end,Math.ceil(key.frame + seconds*FPS));
+        }
+      }
+    }
+    if(end>animation.duration) update(a=>({...a,duration:end}));
+  },[state,animation,update]);
   const seek=useCallback((next:number)=>{
     setPlaying(false); setFrame(Math.max(0,Math.min(animation.duration,Math.round(next))));
   },[animation.duration]);
@@ -89,8 +155,121 @@ export function useAnimationEditor(sim:ReturnType<typeof useSimulator>) {
       t.target.startsWith('card:')&&ids.includes(t.target.slice(5))&&t.property===property
         ?{...t,keys:t.keys.map(key=>({...key,value}))}:t)}));
   }
-  function newClipRange(): ClipRange {
+  /**
+   * 套用排列布局（阶段 1 的核心入口）。
+   *
+   * · 范围：传入选中的卡；全选/未选时由调用方传全部卡。
+   * · 中心：排全部卡时用相机的注视点（默认 1.68 高度），排选区时用选区包围盒中心。
+   * · 写入：默认 allKeys —— 卡牌基础值与**轨道上所有关键帧**一起改。
+   *   只改当前帧是老坑（播放到片尾布局会跳回原样）。
+   * · 返回快照，供「撤销这次排列」整体还原。
+   */
+  function applyLayout(ids:string[], opts:ApplyLayoutOptions):ApplyLayoutResult | null {
+    const def = getLayout(opts.layoutId);
+    const picked = state.cards.filter(c=>ids.includes(c.id));
+    if(!def || !picked.length) return null;
     setPlaying(false);
+    const sorted = orderCards(picked, opts.order ?? def.order);
+    const aspect = aspectRatio(animation.aspect);
+    const frame = layoutFrame(state.camera, aspect, 0.94);
+    const isAll = picked.length === state.cards.length;
+    const center: [number, number] = isAll
+      ? [state.camera.tx, state.camera.ty]
+      : selectionCenter(picked);
+
+    const result = resolveLayout(def.id, {
+      params: opts.params, frame, count: sorted.length, center, fit: opts.fit,
+      baseScale: opts.baseScale, maxScale: opts.maxScale,
+    });
+
+    const snapshot: LayoutSnapshot = {
+      poses: sorted.map(c=>({ id:c.id, x:c.x, y:c.y, z:c.z, rx:c.rx, ry:c.ry, rz:c.rz, s:c.s, o:c.o })),
+      tracks: animation.tracks
+        .filter(t=>sorted.some(c=>'card:'+c.id===t.target))
+        .map(t=>({ ...t, keys:t.keys.map(k=>({ ...k })) })),
+      layout: state.layout,
+    };
+
+    sorted.forEach((c,i)=>{
+      const q = result.placements[i];
+      if(!q) return;
+      sim.setCard(c.id, { x:q.x, y:q.y, z:q.z, rx:q.rx, ry:q.ry, rz:q.rz, s:q.s, o:q.o });
+    });
+
+    if((opts.mode ?? 'allKeys') === 'allKeys') {
+      const poseById = new Map(sorted.map((c,i)=>[c.id, result.placements[i]]));
+      update(a=>({ ...a, tracks:a.tracks.map(t=>{
+        if(!t.target.startsWith('card:')) return t;
+        const q = poseById.get(t.target.slice(5));
+        if(!q) return t;
+        const value = (q as unknown as Record<string, number>)[t.property];
+        if(typeof value !== 'number') return t;
+        return { ...t, keys:t.keys.map(key=>({ ...key, value })) };
+      })}));
+    }
+
+    // 记住这次排列：id + builder + 已收敛的完整参数 + 顺序 + 选区 + 重排依据。
+    // 手动微调卡牌不会改它；只有再次套用布局 / 撤销才会更新。
+    const params = resolveLayoutParams(def.id, opts.params);
+    const isSelection = picked.length !== state.cards.length;
+    const heroAt = Number(params.heroIndex ?? -1);
+    const heroId = def.id === 'hero' && heroAt >= 0
+      ? sorted[Math.min(Math.max(Math.round(heroAt), 0), sorted.length - 1)]?.id
+      : undefined;
+    sim.setLayout({
+      id: def.id,
+      builder: def.id as LayoutBuilder,
+      params,
+      order: opts.order ?? def.order,
+      autoReflow: state.layout?.autoReflow,
+      // 全选时不写 ids：语义是「全部舞台卡」，之后新增的卡也参与重排；选区才固定范围
+      ...(isSelection ? { ids: sorted.map(c => c.id) } : {}),
+      ...(heroId ? { anchorId: heroId } : {}),
+      ...(opts.fit ? { fit: opts.fit } : {}),
+      ...(opts.baseScale != null ? { baseScale: opts.baseScale } : {}),
+      appliedAt: new Date().toISOString(),
+    });
+
+    return { snapshot, result, ids:sorted.map(c=>c.id), layoutId:def.id };
+  }
+
+  /**
+   * 一键重排：按 `state.layout` 记住的参数重新套用当前布局（阶段 2 面板按钮）。
+   *
+   * 与 applyLayout 同源，差别只在参数来自存档而不是面板，且强制 allKeys：
+   * 手动重排已经过确认，允许把轨道上所有关键帧一起改（播放时不会跳回原样）。
+   * autoReflow 开关由 applyLayout 里的 setLayout 原样保留。
+   */
+  function reflowLayout():ApplyLayoutResult | null {
+    const layout = state.layout;
+    if(!layout) return null;
+    const ids = layout.ids ?? state.cards.map(c=>c.id);
+    return applyLayout(ids, {
+      layoutId: layout.id,
+      params: layout.params,
+      fit: layout.fit,
+      baseScale: layout.baseScale,
+      order: layout.order,
+      mode: 'allKeys',
+    });
+  }
+
+  /** 撤销上一次排列（整组还原位姿与相关轨道） */
+  function restoreLayout(snap:LayoutSnapshot) {
+    setPlaying(false);
+    sim.setLayout(snap.layout ?? null);
+    for(const p of snap.poses) {
+      sim.setCard(p.id, { x:p.x, y:p.y, z:p.z, rx:p.rx, ry:p.ry, rz:p.rz, s:p.s, o:p.o });
+    }
+    // 只替换快照里出现过的 target+property，其它轨道（如卡牌特效）原样保留
+    const owned = new Set(snap.tracks.map(t=>t.target+'|'+t.property));
+    update(a=>({ ...a, tracks:[
+      ...a.tracks.filter(t=>!owned.has(t.target+'|'+t.property)),
+      ...snap.tracks.map(t=>({ ...t, keys:t.keys.map(k=>({ ...k })) })),
+    ]}));
+  }
+
+  function newClipRange(): ClipRange {    setPlaying(false);
     const startFrame = frame;
     const endFrame = frame === animation.duration ? frame + 3 * FPS : Math.min(frame + 3 * FPS, animation.duration);
     if (endFrame > animation.duration) update(a => ({ ...a, duration: endFrame }));
@@ -116,32 +295,72 @@ export function useAnimationEditor(sim:ReturnType<typeof useSimulator>) {
     sim.removeText(id);
     select('env');
   }
-  function key(target:string,properties:string[],values?:Patch) {
+  /** 自动延长片尾，让一次性卡牌特效按自身参数自然播完；只延长、不缩短。 */
+  function ensureCardFxDuration(target:string,patch:Patch,forceStart=false) {
+    if(!target.startsWith('card:')) return;
+    const id=target.slice(5);
+    const stored=state.cards.find(c=>c.id===id);
+    const current=view.cards.find(c=>c.id===id);
+    const merged={...stored,...current,...patch};
+    const start=forceStart ? frame : cardFxStartFrame(animation,id,frame);
+    let end=animation.duration;
+    const {loops,single}=cardFxBindings(merged);
+    for(const binding of [...loops,single].filter((item): item is NonNullable<typeof item>=>!!item)) {
+      end=Math.max(end,Math.ceil(start + bindingDuration(binding,fxDefaults())*FPS));
+    }
+    if(end>animation.duration) update(a=>({...a,duration:end}));
+  }
+  function key(target:string,properties:string[],values?:Patch,extendForFx=true) {
     setPlaying(false);
     update(a=>properties.reduce((result,p)=>putKey(result,target,p,frame,
       values && p in values ? values[p] ?? null : targetValue(view,target,p),targetValue(state,target,p)),a));
+    // 时间轴直接打 cardFx 关键帧时，也从该帧起算并补足片尾。
+    if(extendForFx && target.startsWith('card:') && properties.includes('cardFx')) {
+      ensureCardFxDuration(target,values ?? {},true);
+    }
   }
   function edit(target:string,patch:Patch) {
     setPlaying(false);
     const id=target.slice(target.indexOf(':')+1);
+    const isCard=target.startsWith('card:');
+    //  cardFx 的变更必须落关键帧：否则时间轴无法知道特效从哪一帧开始，
+    //  当前帧挂上的特效会错误地从第 0 帧起算。
+    const current=isCard?view.cards.find(c=>c.id===id):undefined;
+    const nextSingle=isCard ? patch.cardSingleFx as {id?:CardFxId}|undefined : undefined;
+    const nextLoops=isCard ? patch.cardLoopFx as {id:CardFxId}[]|undefined : undefined;
+    const singleChanged=isCard && Object.hasOwn(patch,'cardSingleFx') && nextSingle?.id!==current?.cardSingleFx?.id;
+    const loopsChanged=isCard && Object.hasOwn(patch,'cardLoopFx')
+      && JSON.stringify(nextLoops?.map(item=>item.id))!==JSON.stringify(current?.cardLoopFx?.map(item=>item.id));
+    const fxChanged=isCard && ((Object.hasOwn(patch,'cardFx')
+      && (patch.cardFx ?? undefined)!==(current?.cardFx ?? undefined)) || singleChanged || loopsChanged);
     const base:Patch={};
     const keys:string[]=[];
     for(const [p,v] of Object.entries(patch)) {
       if(!Object.hasOwn(fields[targetKind(target)],p)) {base[p]=v;continue;}
-      if(auto || animation.tracks.some(t=>t.target===target && t.property===p)) keys.push(p);
+      if((p==='cardFx' && fxChanged) || auto || animation.tracks.some(t=>t.target===target && t.property===p)) keys.push(p);
       else base[p]=v;
     }
-    if(keys.length) key(target,keys,patch);
+    if(singleChanged || loopsChanged) {
+      key(target,['cardFx'],{cardFx:nextSingle?.id ?? nextLoops?.[0]?.id ?? null},false);
+    }
+    if(keys.length) key(target,keys,patch,false);
     if(Object.keys(base).length) {
       if(target==='camera') sim.setCamera(base);
       else if(target==='env') sim.setEnv(base);
-      else if(target.startsWith('card:')) sim.setCard(id,base);
+      else if(isCard) sim.setCard(id,base);
       else if(target.startsWith('layer:')) dispatch({ type:'SET_LAYER', id, patch:base });
+      else if(target.startsWith('ground:')) sim.setGround(id,base);
       else if(target.startsWith('text:')) sim.setText(id,base);
       else sim.setEffect(id,base);
     }
+    // 自动延长片尾，让一次性卡牌特效按自身参数自然播完。
+    // 只延长、不缩短；循环型特效时长为 0，不改变时间轴。
+    if(isCard && ['cardFx','cardFxParams','cardFxSpeed','cardFxColor','cardLoopFx','cardSingleFx'].some(p=>Object.hasOwn(patch,p))) {
+      ensureCardFxDuration(target,patch,fxChanged);
+    }
   }
-  return {animation,frame,playing,loop,setLoop,auto,setAuto,view,selection,select,selectCards,spaceCards,setCardsParam,play,seek,edit,key,update,resetTime,replayEffect,
+  return {animation,frame,playing,loop,setLoop,auto,setAuto,view,selection,select,selectCards,spaceCards,setCardsParam,
+    applyLayout,reflowLayout,restoreLayout,play,seek,edit,key,update,resetTime,replayEffect,
     setSpeed:sim.setSpeed, addEffectClip, removeEffectClip, setEffectClip: (id: string, clip: ClipRange) => sim.setEffect(id, { clip }),
     addTextClip, removeTextClip, setTextClip: (id: string, clip: ClipRange) => sim.setText(id, { clip })};
 }
